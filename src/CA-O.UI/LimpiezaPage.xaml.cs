@@ -170,7 +170,8 @@ public sealed partial class LimpiezaPage : Page
             or "cleanup-outlook-cache" or "cleanup-browser-code-cache"
             or "cleanup-gpu-shader-cache" or "cleanup-nvidia-downloader-cache"
             or "cleanup-vscode-cache" or "cleanup-developer-caches"
-            or "analyze-component-store" => DeepStatusText,
+            or "cleanup-browser-crash-reports" or "cleanup-nuget-http-cache"
+            or "cleanup-gradle-download-cache" or "analyze-component-store" => DeepStatusText,
         _ => CleanupStatusText,
     };
 
@@ -192,6 +193,10 @@ public sealed partial class LimpiezaPage : Page
                 @"Borra los instaladores ya extraídos en C:\NVIDIA y C:\AMD (copias de instalaciones anteriores). El driver instalado no se toca. Si guardas tus propios archivos en esas carpetas, muévelos antes. ¿Continuar?"),
             "cleanup-developer-caches" => ("Cachés de desarrollo",
                 "Vacía las cachés de npm, pip y Yarn. Tus proyectos no se tocan, pero la próxima instalación volverá a descargar los paquetes. ¿Continuar?"),
+            "cleanup-nuget-http-cache" or "cleanup-gradle-download-cache" => ("Cachés de dependencias",
+                "Vacía solo las descargas temporales de NuGet o Gradle. Tus proyectos y paquetes globales no se tocan; las dependencias necesarias se volverán a descargar. ¿Continuar?"),
+            "cleanup-browser-crash-reports" => ("Informes de crash de navegadores",
+                "Borra informes Crashpad de Chrome y Edge de más de 30 días. No toca perfiles, sesiones, contraseñas ni historial, pero esos informes ya no podrán usarse para depurar fallos antiguos. ¿Continuar?"),
             "cleanup-print-spooler-jobs" => ("Vaciar cola de impresión",
                 "Detiene el Spooler y borra los trabajos atascados (*.SPL/*.SHD). Los documentos en cola se pierden y no se puede deshacer. ¿Continuar?"),
             _ => (null, null),

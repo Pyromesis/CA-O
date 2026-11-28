@@ -1,13 +1,13 @@
 # CA-O Optimization Catalog
 
-Calidad sobre cantidad. **122 optimizaciones verificadas en producción. 13 optimizaciones históricas retiradas del catálogo de producción; no se incluyen en `OptimizationCatalog.All` y quedan en `AllLegacy` solo para trazabilidad.** Cada entrada responde qué cambia, por qué, con qué evidencia, qué riesgo y seguridad afecta, si es reversible y cómo se verifica.
+Calidad sobre cantidad. **129 optimizaciones verificadas en producción. 13 optimizaciones históricas retiradas del catálogo de producción; no se incluyen en `OptimizationCatalog.All` y quedan en `AllLegacy` solo para trazabilidad.** Cada entrada responde qué cambia, por qué, con qué evidencia, qué riesgo y seguridad afecta, si es reversible y cómo se verifica.
 
 ## Summary
 
 Existing optimizations: 18 (histórico)
 New optimizations: 50 (histórico)
 Total histórico: 68
-**Producción verificada: 122** (ninguna entrada parcial; 13 históricas retiradas y excluidas)
+**Producción verificada: 129** (ninguna entrada parcial; 13 históricas retiradas y excluidas)
 **Históricas retiradas: 13** (permanecen en `AllLegacy` solo para trazabilidad)
 
 ## Evidence model
@@ -31,7 +31,7 @@ Total histórico: 68
 
 Nunca se deshabilita silenciosamente Secure Boot/TPM/VBS/HVCI/Defender/firewall. VBS/HVCI requiere Expert + confirmacion.
 
-## Catalogo Overclock (separado del de 122)
+## Catalogo Overclock (separado del de 129)
 
 Los ajustes de overclock NO son entradas de `OptimizationCatalog` y no aparecen en la tabla de arriba: viven en su propio catalogo declarativo (`src/CA-O.Core/Overclock/Catalog/OverclockCatalog.cs`), con 11 knobs servidos por 4 backends (`src/CA-O.Infrastructure/Overclock/`):
 
@@ -52,9 +52,9 @@ Reglas que comparte con este catalogo: ninguna entrada con evidencia `Unknown`, 
 - `SecuritySensitive` — `SecurityTradeoff`/`ReducedProtection` (p. ej. `disable-vbs` con anticheat activo).
 - `NotApplicable` — precondiciones no cumplidas (p. ej. Gaming sin Windows 11) o ids legacy.
 
-La columna `Batch` indica si la optimización entra en `CatalogProjections.BatchDefault` (86 de 122): los sets `Repair` (23), `Diagnostic` (4) y `Restore` (9) se excluyen del lote automático y viven en sus propias vistas (Solucionar, diagnósticos, restauración).
+La columna `Batch` indica si la optimización entra en `CatalogProjections.BatchDefault` (89 de 129): los sets `Repair` (27), `Diagnostic` (4) y `Restore` (9) se excluyen del lote automático y viven en sus propias vistas (Solucionar, diagnósticos, restauración).
 
-## Optimization registry — Producción verificada (122)
+## Optimization registry — Producción verificada (129)
 
 | Id | Categoria | Impacto | Evidencia | Riesgo | Compatibilidad | Reversible | Flags | Batch |
 |---|---|---|---|---|---|---|---|---|
@@ -183,6 +183,13 @@ La columna `Batch` indica si la optimización entra en `CatalogProjections.Batch
 | rebuild-font-cache | Performance | Tiny | Official | Low | Compatible | No | NotReversible | No |
 | run-system-file-checker | Performance | Small | Official | Low | Compatible | No | NotReversible | No |
 | repair-windows-image | Performance | Small | Official | Low | Compatible | No | NotReversible | No |
+| cleanup-browser-crash-reports | Storage | Small | Vendor | Low | Compatible | No | NotReversible | Sí |
+| cleanup-nuget-http-cache | Storage | Small | Vendor | Low | Compatible | No | NotReversible | Sí |
+| cleanup-gradle-download-cache | Storage | Small | Vendor | Low | Compatible | No | NotReversible | Sí |
+| restart-update-transfer-services | Performance | Small | Official | Low | Compatible | No | NotReversible | No |
+| restart-store-app-services | Performance | Small | Official | Low | Compatible | No | NotReversible | No |
+| restart-windows-biometric-service | Performance | Small | Official | Low | Compatible | No | NotReversible | No |
+| restart-camera-frame-server | Performance | Small | Official | Low | Compatible | No | NotReversible | No |
 *13 optimizaciones históricas retiradas del catálogo de producción; permanecen en `AllLegacy` solo para trazabilidad. Ver `OptimizationCatalog.AllLegacy`.*
 
 ## Optimizaciones retiradas (históricas; no forman parte del catálogo activo)
@@ -219,6 +226,17 @@ Diez limpiezas nuevas sobre `TempFileCleanupOptimization` (recursivas, omiten lo
 
 ### Solucionar 2.2.20
 Ocho arreglos nuevos en `RepairIds` (fuera del lote): renovar IP (`ipconfig /release` opcional + `/renew` + `/flushdns`), vaciar ARP, reiniciar WLAN AutoConfig, servicios Xbox (cinco servicios, omite los que no existen), entrada de texto, reconstruir caché de fuentes, SFC `/scannow` y DISM `/RestoreHealth` (timeout Heavy). Los comandos nuevos tienen forma fija en `CommandPolicy`.
+
+### Ampliación segura (2026-11-28)
+- `cleanup-browser-crash-reports`: solo `User Data\Crashpad\reports\*.dmp` de Chrome/Edge con más de 30 días. Nunca perfiles, sesiones, contraseñas ni historial.
+- `cleanup-nuget-http-cache`: solo `NuGet\v3-cache` y `NuGet\Scratch` con más de un día; nunca `.nuget\packages` ni proyectos.
+- `cleanup-gradle-download-cache`: solo `.gradle\caches\modules-2\files-2.1`; las dependencias se vuelven a descargar al compilar.
+- `restart-update-transfer-services`: reinicia `wuauserv`, `bits` y `DoSvc` como primer paso no destructivo para descargas detenidas; no renueva carpetas ni borra historial.
+- `restart-store-app-services`: reinicia `InstallService` y `AppReadiness` para Microsoft Store, conservando cuentas, apps y datos.
+- `restart-windows-biometric-service`: reinicia `WbioSrvc` sin borrar huellas, PIN ni datos biométricos.
+- `restart-camera-frame-server`: reinicia `FrameServer` con las aplicaciones de cámara cerradas; no cambia permisos ni drivers.
+
+Las siete entradas declaran `AntiCheatImpact.None` y `SecurityImpact.None`; pruebas con Vanguard, EAC y BattlEye presentes comprueban que no se bloquean ni modifican ningún componente anti-cheat. Las limpiezas usan el timeout Heavy y los cuatro arreglos quedan fuera del lote automático (`RepairIds`).
 
 ### enable-global-timer-resolution
 Desde Windows 10 2004 la petición de timer de un proceso solo le afecta a él, y Windows 11 la ignora si el proceso no tiene ventana visible: el timer que mantiene el servicio no llegaba a los juegos. `GlobalTimerResolutionRequests=1` (build 20348+) devuelve el comportamiento global. El servicio persiste la resolución elegida en `%ProgramData%\CA-O\timer-resolution.txt` y la re-aplica al arrancar; "Predeterminado" la libera (`NtSetTimerResolution(..., FALSE)`) y borra el fichero.

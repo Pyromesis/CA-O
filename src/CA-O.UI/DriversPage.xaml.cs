@@ -11,7 +11,7 @@ namespace CAO.UI.Pages;
 /// <summary>Pestaña Controladores: inventario total SetupAPI + WMI, conflictos y fixes. Solo lectura salvo fix/inf.</summary>
 public sealed partial class DriversPage : Page
 {
-    private sealed record DriverRow(string Title, string Detail);
+    private sealed record DriverRow(string Title, string Detail, DriverDiagnostic? Driver = null);
 
     private sealed record DriverUpdateRow(string UpdateId, string Title, string Detail);
 
@@ -350,21 +350,43 @@ public sealed partial class DriversPage : Page
         if (await UiDialogs.ShowAsync(confirm) != ContentDialogResult.Primary) return;
 
         PhantomStatusText.Visibility = Visibility.Visible;
-        PhantomStatusText.Text = $"Limpiando {valid.Count} fantasmas…";
         CleanPhantomsButton.IsEnabled = false;
+        var batches = DriverConflicts.BatchPhantomIds(valid);
+        var completed = 0;
+        var rejected = false;
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
             var pipe = AppHost.Resolve<PrivilegedPipeClient>();
-            var response = await pipe.RemovePhantomDevicesAsync(valid, cts.Token);
-            PhantomStatusText.Text = response is { Accepted: true }
-                ? $"✓ {response.DetailJson ?? "Limpieza completada."}" +
-                  (skipped > 0 ? $" ({skipped} omitidos por ID no válido.)" : string.Empty)
-                : $"Rechazado [{response?.ErrorCode}]: {response?.SafeMessage ?? "sin respuesta"}";
+            string? lastDetail = null;
+            for (var i = 0; i < batches.Count; i++)
+            {
+                var batch = batches[i];
+                PhantomStatusText.Text = batches.Count == 1
+                    ? $"Limpiando {valid.Count} fantasmas…"
+                    : $"Limpiando lote {i + 1} de {batches.Count}: {completed + batch.Count} de {valid.Count} IDs…";
+                var response = await pipe.RemovePhantomDevicesAsync(batch, cts.Token);
+                if (response is not { Accepted: true })
+                {
+                    var partial = completed > 0 ? $"Limpieza parcial: {completed} de {valid.Count} IDs procesados. " : string.Empty;
+                    PhantomStatusText.Text = $"{partial}Rechazado [{response?.ErrorCode}]: {response?.SafeMessage ?? "sin respuesta"}";
+                    rejected = true;
+                    break;
+                }
+                completed += batch.Count;
+                lastDetail = response.DetailJson;
+            }
+            if (!rejected)
+            {
+                PhantomStatusText.Text = $"✓ {lastDetail ?? "Limpieza completada."}" +
+                    (batches.Count > 1 ? $" ({batches.Count} lotes, {completed} IDs procesados.)" : string.Empty) +
+                    (skipped > 0 ? $" ({skipped} omitidos por ID no válido.)" : string.Empty);
+            }
         }
         catch (Exception ex)
         {
-            PhantomStatusText.Text = $"Servicio no disponible ({ex.Message})";
+            var partial = completed > 0 ? $"Limpieza parcial: {completed} de {valid.Count} IDs procesados. " : string.Empty;
+            PhantomStatusText.Text = $"{partial}Servicio no disponible ({ex.Message})";
             App.WriteCrashLog(ex);
         }
         OnScanClick(ScanButton, new RoutedEventArgs());
@@ -935,23 +957,186 @@ public sealed partial class DriversPage : Page
 
     private void OnSearchChanged(object sender, TextChangedEventArgs e) => RenderInventory();
 
+    private void OnInventoryStateFilterChanged(object sender, SelectionChangedEventArgs e) => RenderInventory();
+
+    private DriverInventoryFilter SelectedInventoryFilter()
+    {
+        var tag = (InventoryStateFilter?.SelectedItem as ComboBoxItem)?.Tag as string;
+        return tag switch
+        {
+            "Problems" => DriverInventoryFilter.Problems,
+            "MissingDriver" => DriverInventoryFilter.MissingDriver,
+            "Unsigned" => DriverInventoryFilter.Unsigned,
+            "Phantoms" => DriverInventoryFilter.Phantoms,
+            _ => DriverInventoryFilter.All,
+        };
+    }
+
+    private IReadOnlyList<DriverDiagnostic> FilteredInventory() =>
+        DriverInventory.Filter(_drivers, SearchBox?.Text, SelectedInventoryFilter());
+
     private void RenderInventory()
     {
-        var query = SearchBox?.Text?.Trim() ?? string.Empty;
-        var filtered = string.IsNullOrEmpty(query)
-            ? _drivers
-            : _drivers.Where(d =>
-                d.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                d.DeviceClass.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                d.Manufacturer.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        // SelectedIndex y TextChanged pueden dispararse durante InitializeComponent,
+        // antes de que los campos XAML posteriores estén asignados.
+        if (DriversList is null || InventoryCountText is null) return;
+        var filtered = FilteredInventory();
         DriversList.ItemsSource = filtered.Select(d => new DriverRow(
             string.IsNullOrWhiteSpace(d.DeviceClass) ? d.Name : $"{d.Name} [{d.DeviceClass}]",
             $"{d.Manufacturer} · v{d.Version} · {DriverConflicts.FormatDriverDate(d.Date)} · {DriverConflicts.SignedLabel(d.IsSigned)}" +
             (d.IsPresent ? string.Empty : " · Oculto/no presente") +
             (d.ProblemCode != 0 ? $" · {DriverConflicts.DescribeProblem(d.ProblemCode)}" : string.Empty) +
-            DriverIdsLine(d))).ToList();
+            DriverIdsLine(d), d)).ToList();
         InventoryCountText.Text = _drivers.Count == 0
             ? string.Empty
             : $"{filtered.Count} de {_drivers.Count} en lista.";
+        if (ExportInventoryButton is not null)
+            ExportInventoryButton.IsEnabled = _drivers.Count > 0;
+    }
+
+    private void ShowInventoryStatus(string message)
+    {
+        if (InventoryStatusText is null) return;
+        InventoryStatusText.Text = message;
+        InventoryStatusText.Visibility = Visibility.Visible;
+    }
+
+    private async void OnDriverDetailsClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: DriverRow row } || row.Driver is null) return;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                Title = row.Title,
+                Content = new ScrollViewer
+                {
+                    MaxHeight = 500,
+                    Content = new TextBlock
+                    {
+                        Text = DriverInventoryDetails.Describe(row.Driver),
+                        TextWrapping = TextWrapping.Wrap,
+                        IsTextSelectionEnabled = true,
+                    },
+                },
+                CloseButtonText = "Cerrar",
+                DefaultButton = ContentDialogButton.Close,
+                XamlRoot = Content.XamlRoot,
+            };
+            await UiDialogs.ShowAsync(dialog);
+        }
+        catch (Exception ex)
+        {
+            ShowInventoryStatus($"No se pudo mostrar el detalle: {ex.Message}");
+            App.WriteCrashLog(ex);
+        }
+    }
+
+    private sealed record SavePickerOutcome(Windows.Storage.StorageFile? File, bool Cancelled);
+
+    private async Task<SavePickerOutcome> PickInventorySaveFileAsync(string suggestedName)
+    {
+        try
+        {
+            var window = MainWindow.Current;
+            if (window is null) return new SavePickerOutcome(null, false);
+            var picker = new Windows.Storage.Pickers.FileSavePicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(window));
+            picker.SuggestedFileName = suggestedName;
+            picker.DefaultFileExtension = ".csv";
+            picker.FileTypeChoices.Add("CSV", new List<string> { ".csv" });
+            picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary;
+            var file = await picker.PickSaveFileAsync();
+            return new SavePickerOutcome(file, file is null);
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog(ex);
+            return new SavePickerOutcome(null, false);
+        }
+    }
+
+    private async void OnExportInventoryCsvClick(object sender, RoutedEventArgs e)
+    {
+        if (_drivers.Count == 0) return;
+        ExportInventoryButton.IsEnabled = false;
+        try
+        {
+            // Se captura justo al pulsar: el CSV contiene exactamente texto + estado visibles.
+            var filtered = FilteredInventory();
+            var csv = DriverInventoryCsv.Create(filtered);
+            var suggestedName = $"cao-inventario-drivers-{DateTime.Now:yyyyMMdd-HHmmss-fff}";
+            var picked = await PickInventorySaveFileAsync(suggestedName);
+            if (picked.Cancelled)
+            {
+                ShowInventoryStatus("Exportación cancelada; no se creó ningún archivo.");
+                return;
+            }
+
+            if (picked.File is not null && !string.IsNullOrWhiteSpace(picked.File.Path))
+            {
+                try
+                {
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                    await File.WriteAllTextAsync(picked.File.Path, csv,
+                        new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true), cts.Token);
+                    ShowInventoryStatus($"✓ CSV exportado ({filtered.Count} dispositivos): {picked.File.Path}");
+                    return;
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    // Una ruta elegida puede no ser escribible; se intenta el fallback honesto.
+                    App.WriteCrashLog(ex);
+                }
+            }
+
+            var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            if (string.IsNullOrWhiteSpace(documents))
+                throw new InvalidOperationException("Windows no expone la carpeta Documentos.");
+            Directory.CreateDirectory(documents);
+            var fallback = Path.Combine(documents, suggestedName + ".csv");
+            using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
+            {
+                await File.WriteAllTextAsync(fallback, csv,
+                    new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true), cts.Token);
+            }
+            ShowInventoryStatus("No se pudo usar el selector o completar la ubicación elegida. " +
+                $"Copia CSV guardada en Documentos ({filtered.Count} dispositivos): {fallback}");
+        }
+        catch (OperationCanceledException)
+        {
+            ShowInventoryStatus("Exportación cancelada o tiempo agotado; no se confirmó la escritura del archivo.");
+        }
+        catch (Exception ex)
+        {
+            ShowInventoryStatus($"No se pudo exportar CSV: {ex.Message}");
+            App.WriteCrashLog(ex);
+        }
+        finally
+        {
+            ExportInventoryButton.IsEnabled = _drivers.Count > 0;
+        }
+    }
+
+    private void OnOpenDeviceManagerClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var console = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "devmgmt.msc");
+            if (!File.Exists(console))
+                throw new FileNotFoundException("Windows no expone devmgmt.msc.", console);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = console,
+                UseShellExecute = true,
+            });
+            ShowInventoryStatus("Se pidió a Windows abrir el Administrador de dispositivos. CA-O no cambia ningún dispositivo.");
+        }
+        catch (Exception ex)
+        {
+            ShowInventoryStatus($"No se pudo abrir el Administrador de dispositivos: {ex.Message}");
+            App.WriteCrashLog(ex);
+        }
     }
 }

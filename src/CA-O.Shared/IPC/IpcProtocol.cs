@@ -177,7 +177,8 @@ public sealed record IpcResponse(
     string? SafeMessage,
     string? DetailJson)
 {
-    public static IpcResponse Ok(string? detailJson = null) => new(true, null, null, detailJson);
+    public static IpcResponse Ok(string? detailJson = null, string? safeMessage = null) =>
+        new(true, null, safeMessage, detailJson);
 
     public static IpcResponse Rejected(string errorCode, string safeMessage) =>
         new(false, errorCode, safeMessage, null);

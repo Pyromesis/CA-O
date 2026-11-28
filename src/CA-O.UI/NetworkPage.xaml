@@ -71,6 +71,9 @@
                         <Button x:Name="MeasureRegionsButton" Content="Medir regiones" Click="OnMeasureRegionsClick" Style="{StaticResource NetworkActionButtonStyle}"
                                 AutomationProperties.Name="Medir ping a las regiones"
                                 ToolTipService.ToolTip="10 conexiones TCP por región. Mide ping, jitter y pérdida reales. No cambia nada."/>
+                        <Button x:Name="ExportNetworkReportButton" Content="Exportar informe" Click="OnExportNetworkReportClick" Style="{StaticResource NetworkActionButtonStyle}" IsEnabled="False"
+                                AutomationProperties.Name="Exportar informe de red gaming"
+                                ToolTipService.ToolTip="Guarda en JSON solo las mediciones visibles, la comparación y el bufferbloat medido."/>
                     </StackPanel>
                     <ProgressBar x:Name="RegionsProgress" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed"/>
                     <ListView x:Name="RegionsList" SelectionMode="Single" SelectionChanged="OnRegionSelected" MaxHeight="420">
@@ -131,6 +134,13 @@
                         <Button x:Name="LiveToggleButton" Grid.Column="1" Content="Iniciar" Click="OnLiveToggleClick" Style="{StaticResource NetworkActionButtonStyle}"
                                 AutomationProperties.Name="Iniciar o detener el monitor en vivo"/>
                     </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Button x:Name="CaptureBaselineButton" Content="Capturar base" Click="OnCaptureBaselineClick" Style="{StaticResource NetworkActionButtonStyle}"
+                                AutomationProperties.Name="Capturar medición basal de latencia"/>
+                        <Button x:Name="CompareBaselineButton" Content="Comparar ahora" Click="OnCompareBaselineClick" Style="{StaticResource NetworkActionButtonStyle}" IsEnabled="False"
+                                AutomationProperties.Name="Comparar latencia con la medición basal"/>
+                    </StackPanel>
+                    <TextBlock x:Name="BaselineStatusText" TextWrapping="Wrap" Style="{StaticResource CaoSectionSubtitleStyle}" AutomationProperties.LiveSetting="Polite"/>
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
@@ -202,6 +212,27 @@
                         </ListView.ItemTemplate>
                     </ListView>
                     <TextBlock x:Name="RouteVerdictText" TextWrapping="Wrap" Style="{StaticResource CaoListItemTitleStyle}" AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Saturación / bufferbloat -->
+            <Border x:Name="BufferbloatCard" Style="{StaticResource CaoCardStyle}">
+                <StackPanel Spacing="12">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Border Style="{StaticResource CaoCardIconStyle}" Background="{StaticResource CaoAmberSoftBrush}">
+                            <FontIcon Glyph="&#xE9F5;" FontSize="16" Foreground="{StaticResource CaoAmberSolidBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Latencia bajo carga (bufferbloat)" Style="{StaticResource CaoCardTitleStyle}"/>
+                            <TextBlock Text="Compara la latencia a 1.1.1.1 en reposo y durante una descarga/subida acotada. No cambia ningún ajuste." TextWrapping="Wrap" Style="{StaticResource CaoSectionSubtitleStyle}"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <Border Style="{StaticResource CaoDividerStyle}"/>
+                    <Button x:Name="BufferbloatButton" Content="Medir bufferbloat" Click="OnBufferbloatClick" Style="{StaticResource NetworkActionButtonStyle}"
+                            AutomationProperties.Name="Medir latencia bajo carga"
+                            ToolTipService.ToolTip="Usa aproximadamente 40 MB tras confirmar. Pausa juegos y otras descargas para no contaminar la medición."/>
+                    <ProgressBar x:Name="BufferbloatProgress" IsIndeterminate="True" Visibility="Collapsed"/>
+                    <TextBlock x:Name="BufferbloatText" TextWrapping="Wrap" Style="{StaticResource CaoSectionSubtitleStyle}" AutomationProperties.LiveSetting="Polite"/>
                 </StackPanel>
             </Border>
 

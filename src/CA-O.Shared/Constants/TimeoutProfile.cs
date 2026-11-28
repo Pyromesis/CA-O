@@ -63,6 +63,9 @@ public static class TimeoutProfile
         "cleanup-developer-caches",
         "cleanup-gpu-driver-installer-leftovers",
         "cleanup-vscode-cache",
+        "cleanup-browser-crash-reports",
+        "cleanup-nuget-http-cache",
+        "cleanup-gradle-download-cache",
         // Overclock tuning: bisection stability runs, up to DispatchHeavy.
         "overclock-tune",
     };

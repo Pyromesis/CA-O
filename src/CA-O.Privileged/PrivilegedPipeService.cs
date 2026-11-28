@@ -661,7 +661,7 @@ catch (Exception ex)
         // politica de "que codigo viaja" vive en Core para poder testearla sin
         // romper el limite de dependencias que impide testear este servicio.
         result.Success
-            ? IpcResponse.Ok()
+            ? IpcResponse.Ok(safeMessage: CAO.Core.Abstractions.OperationResultCodes.SuccessText(result))
             : IpcResponse.Rejected(CAO.Core.Abstractions.OperationResultCodes.WireCode(result.Error), result.MessageEs);
 
     private static IpcResponse Snapshot(SnapshotDescriptor descriptor) =>

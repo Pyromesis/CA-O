@@ -33,6 +33,8 @@
                             <Setter Target="CardSystem.(Grid.Column)" Value="0"/>
                             <Setter Target="CardPrint.(Grid.Row)" Value="5"/>
                             <Setter Target="CardPrint.(Grid.Column)" Value="0"/>
+                            <Setter Target="CardDevices.(Grid.Row)" Value="6"/>
+                            <Setter Target="CardDevices.(Grid.Column)" Value="0"/>
                         </VisualState.Setters>
                     </VisualState>
                 </VisualStateGroup>
@@ -56,7 +58,7 @@
 
             <Grid x:Name="FixGrid" ColumnSpacing="16" RowSpacing="16">
                 <Grid.ColumnDefinitions><ColumnDefinition x:Name="FixCol1" Width="*"/><ColumnDefinition x:Name="FixCol2" Width="*"/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <Border x:Name="CardAudio" Grid.Row="0" Grid.Column="0" Style="{StaticResource CaoCardStyle}" VerticalAlignment="Stretch">
                     <StackPanel Spacing="2">
                         <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,8">
@@ -226,6 +228,14 @@
                         <Grid ColumnSpacing="12" Padding="0,7,0,7">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Microsoft Store no instala ni actualiza" Style="{StaticResource CaoListItemTitleStyle}"/>
+                                <TextBlock Text="Reinicia la instalación de apps, sin borrar datos." TextWrapping="Wrap" Style="{StaticResource CaoListItemDetailStyle}"/>
+                            </StackPanel>
+                            <Button x:Name="RestartStoreServicesButton" Grid.Column="1" Content="Reiniciar" Tag="restart-store-app-services" Click="OnFixConfirmClick" Style="{StaticResource SolucionarActionButtonStyle}" VerticalAlignment="Center" AutomationProperties.Name="Microsoft Store no instala ni actualiza: Reiniciar servicios" ToolTipService.ToolTip="Reinicia InstallService y AppReadiness. Conserva cuentas, apps y configuración; no toca juegos ni anti-cheats."/>
+                        </Grid>
+                        <Grid ColumnSpacing="12" Padding="0,7,0,7">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
                                 <TextBlock Text="Emojis o IME que no abren" Style="{StaticResource CaoListItemTitleStyle}"/>
                                 <TextBlock Text="Reinicia la entrada de texto." TextWrapping="Wrap" Style="{StaticResource CaoListItemDetailStyle}"/>
                             </StackPanel>
@@ -245,6 +255,14 @@
                                 <TextBlock Text="Windows Update, Explorador y archivos del sistema" Style="{StaticResource CaoSectionSubtitleStyle}"/>
                             </StackPanel>
                         </StackPanel>
+                        <Grid ColumnSpacing="12" Padding="0,7,0,7">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Descargas de Windows Update detenidas" Style="{StaticResource CaoListItemTitleStyle}"/>
+                                <TextBlock Text="Primer intento: reinicia sus servicios, sin borrar nada." TextWrapping="Wrap" Style="{StaticResource CaoListItemDetailStyle}"/>
+                            </StackPanel>
+                            <Button x:Name="RestartUpdateServicesButton" Grid.Column="1" Content="Reiniciar" Tag="restart-update-transfer-services" Click="OnFixConfirmClick" Style="{StaticResource SolucionarActionButtonStyle}" VerticalAlignment="Center" AutomationProperties.Name="Descargas de Windows Update detenidas: Reiniciar servicios" ToolTipService.ToolTip="Reinicia wuauserv, BITS y Delivery Optimization. No borra cachés, historial ni configuración y no toca anti-cheats."/>
+                        </Grid>
                         <Grid ColumnSpacing="12" Padding="0,7,0,7">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <StackPanel Spacing="2" VerticalAlignment="Center">
@@ -324,6 +342,39 @@
                             <Button Grid.Column="1" Content="Reiniciar" Tag="restart-print-spooler" Click="OnFixClick" Style="{StaticResource SolucionarActionButtonStyle}" VerticalAlignment="Center" AutomationProperties.Name="Trabajos que no salen: Reiniciar" ToolTipService.ToolTip="Reinicia el Spooler. Para trabajos atascados que no salen ni cancelando."/>
                         </Grid>
                         <TextBlock x:Name="PrintStatusText" TextWrapping="Wrap" Margin="0,6,0,0" Style="{StaticResource CaoSectionSubtitleStyle}" AutomationProperties.LiveSetting="Polite"/>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="CardDevices" Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2" Style="{StaticResource CaoCardStyle}" VerticalAlignment="Stretch">
+                    <StackPanel Spacing="2">
+                        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,8">
+                            <Border Style="{StaticResource CaoCardIconStyle}" Background="{StaticResource CaoBlueSoftBrush}">
+                                <FontIcon Glyph="&#xE960;" FontSize="16" Foreground="{StaticResource CaoBlueSolidBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Accesos y dispositivos" Style="{StaticResource CaoCardTitleStyle}"/>
+                                <TextBlock Text="Windows Hello y cámara, sin borrar datos ni permisos" Style="{StaticResource CaoSectionSubtitleStyle}"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <Grid ColumnSpacing="18" RowSpacing="4">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid ColumnSpacing="12" Padding="0,7,0,7">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Huella, PIN o Windows Hello no responde" Style="{StaticResource CaoListItemTitleStyle}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Reinicia biometría; conserva huellas y PIN." TextWrapping="Wrap" Style="{StaticResource CaoListItemDetailStyle}"/>
+                                </StackPanel>
+                                <Button x:Name="RestartBiometricServiceButton" Grid.Column="1" Content="Reiniciar" Tag="restart-windows-biometric-service" Click="OnFixConfirmClick" Style="{StaticResource SolucionarActionButtonStyle}" VerticalAlignment="Center" AutomationProperties.Name="Windows Hello no responde: Reiniciar biometría" ToolTipService.ToolTip="Reinicia WbioSrvc. No elimina datos biométricos ni cambia la configuración y no toca anti-cheats."/>
+                            </Grid>
+                            <Grid Grid.Column="1" ColumnSpacing="12" Padding="0,7,0,7">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Cámara negra, ocupada o sin imagen" Style="{StaticResource CaoListItemTitleStyle}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Reinicia FrameServer; cierra antes las apps de cámara." TextWrapping="Wrap" Style="{StaticResource CaoListItemDetailStyle}"/>
+                                </StackPanel>
+                                <Button x:Name="RestartCameraServiceButton" Grid.Column="1" Content="Reiniciar" Tag="restart-camera-frame-server" Click="OnFixConfirmClick" Style="{StaticResource SolucionarActionButtonStyle}" VerticalAlignment="Center" AutomationProperties.Name="Cámara sin imagen: Reiniciar servicio" ToolTipService.ToolTip="Reinicia Windows Camera Frame Server. No cambia permisos ni drivers y no toca anti-cheats."/>
+                            </Grid>
+                        </Grid>
+                        <TextBlock x:Name="DevicesStatusText" TextWrapping="Wrap" Margin="0,6,0,0" Style="{StaticResource CaoSectionSubtitleStyle}" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
                 </Border>
             </Grid>

@@ -219,8 +219,8 @@ public sealed partial class RestorePage : Page
         ShowRestoreProgress($"Restaurando snapshot {snapshotId}…");
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            await _vm.RevertCommand.ExecuteAsync(snapshotId);
+            using var cts = new CancellationTokenSource(TimeoutProfile.DispatchHeavy);
+            await _vm.RevertAsync(snapshotId, cts.Token);
             // Feedback explícito de éxito/fracaso
             var hint = _vm.RecoveryHint;
             var isSuccess = hint.Contains('✓') || hint.Contains("aceptada", StringComparison.OrdinalIgnoreCase);

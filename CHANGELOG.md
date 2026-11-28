@@ -2,6 +2,19 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [2.3.0] - 2026-11-28
+### Añadido
+- **Limpieza ampliada con tres entradas acotadas:** informes Crashpad de Chrome/Edge, caché HTTP/Scratch de NuGet y descargas de Gradle. Nunca tocan perfiles, sesiones, paquetes globales ni proyectos.
+- **Red gaming amplía la medición, no los tweaks:** comparación A/B con el mismo destino y muestras, bufferbloat remoto a `1.1.1.1` con descarga/subida acotadas y exportación JSON verificada de las mediciones.
+- **Cuatro solucionadores nuevos:** reinicio no destructivo de servicios de Windows Update, Microsoft Store, Windows Hello y cámara. Ninguno toca juegos, anti-cheats, permisos ni datos personales.
+- **Drivers completa el inventario:** filtro combinado por texto/estado, detalle por dispositivo, exportación CSV y acceso al Administrador de dispositivos.
+### Corregido
+- Los IDs PnP legítimos con `/` ya no se rechazan; la limpieza de dispositivos fantasma procesa lotes grandes sin superar los límites del IPC y Restaurar usa el timeout Heavy para snapshots.
+- Los mensajes reales de éxito viajan ahora por IPC hasta Limpieza y Solucionar en vez de perderse tras un «Completado» genérico.
+- La verificación de release comprueba la versión en `Version.props` y exige que `Directory.Build.props` la importe, en vez de buscar una versión duplicada.
+### Probado
+- Suite Release: **2705 passed, 0 failed, 0 skipped** (Core 1600, Security 275, Infrastructure 222, UI 531, Integration 60, Benchmark 17).
+
 ## [2.2.22] - 2026-11-02
 ### Seguridad
 - **El updater ya no confía en el SHA-256 suelto.** Cada ZIP distribuible publica un manifiesto (`schema`, versión, asset, tamaño y SHA-256) firmado con RSA-3072/PKCS#1-SHA-256. La app y `CA-O.Setup` verifican la firma contra las dos anclas públicas autofirmadas compiladas en `CAO.Shared.Updates.ReleaseTrust` (`primary` y `recovery`) y fallan cerrados si falta el manifiesto o la firma, si no validan, o si el asset/versión/tamaño/hash no coinciden. El sidecar `.sha256` queda para verificación manual, no autoriza instalar.

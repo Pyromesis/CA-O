@@ -28,8 +28,8 @@
   <a href="https://www.microsoft.com/windows"><img src="https://img.shields.io/badge/Windows%2011-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 11"></a>
   <a href="global.json"><img src="https://img.shields.io/badge/.NET%2010-512BD4?style=flat-square&logo=dotnet&logoColor=white" alt=".NET 10"></a>
   <a href="https://microsoft.github.io/microsoft-ui-xaml/"><img src="https://img.shields.io/badge/WinUI%203-00B7C3?style=flat-square&logo=windows&logoColor=white" alt="WinUI 3"></a>
-  <a href="https://github.com/Pyromesis/CA-O/releases/tag/v2.2.22"><img src="https://img.shields.io/badge/release-v2.2.22-blue?style=flat-square" alt="Release"></a>
-  <a href="#pruebas"><img src="https://img.shields.io/badge/tests-2600%20passed-brightgreen?style=flat-square" alt="Tests"></a>
+  <a href="https://github.com/Pyromesis/CA-O/releases/tag/v2.3.0"><img src="https://img.shields.io/badge/release-v2.3.0-blue?style=flat-square" alt="Release"></a>
+  <a href="#pruebas"><img src="https://img.shields.io/badge/tests-2705%20passed-brightgreen?style=flat-square" alt="Tests"></a>
   <a href="#pruebas"><img src="https://img.shields.io/badge/telemetr%C3%ADa-0-00C2A8?style=flat-square" alt="Sin telemetría"></a>
 </p>
 
@@ -45,7 +45,7 @@ Una aplicación **100 % nativa** para Windows, escrita en **.NET 10 + WinUI 3**.
 
 | | | | |
 |:---:|:---:|:---:|:---:|
-| **122**<br>optimizaciones transaccionales | **13**<br>páginas nativas | **2.600**<br>tests en verde | **0**<br>telemetría externa |
+| **129**<br>optimizaciones transaccionales | **13**<br>páginas nativas | **2.705**<br>tests en verde | **0**<br>telemetría externa |
 
 **La pregunta que guía el diseño:** *¿cuál es la mejor configuración para ESTE Windows, ESTE hardware, ESTE driver, ESTE juego y ESTE objetivo?* — no *¿qué tweaks tiene Internet?*
 
@@ -218,7 +218,7 @@ Detalle completo en [SECURITY.md](docs/SECURITY.md) y [THREAT-MODEL.md](docs/THR
 
 ## Catálogo
 
-**122 optimizaciones en producción** + 13 retiradas que permanecen en `AllLegacy` solo para trazabilidad. Cada entrada declara qué cambia, por qué, con qué evidencia, qué riesgo y seguridad afecta, si es reversible y cómo se verifica.
+**129 optimizaciones en producción** + 13 retiradas que permanecen en `AllLegacy` solo para trazabilidad. Cada entrada declara qué cambia, por qué, con qué evidencia, qué riesgo y seguridad afecta, si es reversible y cómo se verifica.
 
 | Área | Ejemplos |
 |---|---|
@@ -232,7 +232,7 @@ Detalle completo en [SECURITY.md](docs/SECURITY.md) y [THREAT-MODEL.md](docs/THR
 | **Sistema** | Punto de restauración, reboot pendiente y auditoría de recuperación |
 | **Solucionar** | Audio, BT, compositor, Windows Update, reloj, impresión, Search y Explorador |
 
-**Proyecciones honestas:** 86 en el lote por defecto (`BatchDefault`), 23 reparaciones (`RepairActions`), 4 diagnósticos de solo lectura (`Diagnostics`) y 9 restauraciones (`Restores`). Es una proyección, no un borrado: `All` sigue teniendo 122 y todo ID resuelve.
+**Proyecciones honestas:** 89 en el lote por defecto (`BatchDefault`), 27 reparaciones (`RepairActions`), 4 diagnósticos de solo lectura (`Diagnostics`) y 9 restauraciones (`Restores`). Es una proyección, no un borrado: `All` sigue teniendo 129 y todo ID resuelve.
 
 📖 [Catálogo completo, con evidencia, riesgo y flags](docs/OPTIMIZATION-CATALOG.md)
 
@@ -263,7 +263,7 @@ Ningún perfil es una lista fija: se calculan contra el `SystemContext` real. `E
 | **MVVM / DI** | CommunityToolkit.Mvvm **8.4.0** + Microsoft.Extensions.DependencyInjection **10.0.0** |
 | **Datos** | WMI, Registry API, SCM, `powercfg`, `netsh`, BCD y `fsutil` |
 | **Servicio** | `CA-O.Privileged` como `BackgroundService` en `LocalSystem` |
-| **Pruebas** | xUnit **2.9.2** · 2.600 tests en 6 suites |
+| **Pruebas** | xUnit **2.9.2** · 2.705 tests en 6 suites |
 | **CI** | CodeQL + `dotnet audit` + Dependabot + SBOM CycloneDX |
 
 Los artefactos de release son **self-contained**: no requieren runtime instalado.
@@ -338,13 +338,13 @@ powershell -ExecutionPolicy Bypass -File scripts/package.ps1       # ZIP + SHA-2
 
 | Suite | Cubre | Tests |
 |---|---|:---:|
-| `CA-O.Core.Tests` | Catálogo, transacciones, scoring, health, gaming, overclock | **1535** |
-| `CA-O.Security.Tests` | IPC, replay, `CommandPolicy`, identidad y flood | **274** |
-| `CA-O.Infrastructure.Tests` | Historial, snapshots, WMI, DNS y backends de overclock | **220** |
-| `CA-O.UI.Tests` | ViewModels, localización, updater, tours y mascota | **494** |
+| `CA-O.Core.Tests` | Catálogo, transacciones, scoring, health, gaming, overclock | **1600** |
+| `CA-O.Security.Tests` | IPC, replay, `CommandPolicy`, identidad y flood | **275** |
+| `CA-O.Infrastructure.Tests` | Historial, snapshots, WMI, DNS y backends de overclock | **222** |
+| `CA-O.UI.Tests` | ViewModels, localización, updater, tours y mascota | **531** |
 | `CA-O.Integration.Tests` | E2E, recuperación de journal, capas y docs↔código | **60** |
 | `CA-O.Benchmark.Tests` | Mediana, trials y suelo de ruido del 3 % | **17** |
-| **Total** | **6 suites en Release** | **2600** |
+| **Total** | **6 suites en Release** | **2705** |
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/test.ps1
@@ -404,7 +404,7 @@ Las ACL de `%ProgramData%\CA-O` se endurecen con `scripts/harden-data-acls.ps1` 
 | [Arquitectura](docs/ARCHITECTURE.md) | Procesos, capas, motores, ciclo transaccional y persistencia |
 | [Seguridad](docs/SECURITY.md) | IPC, autorización, ejecución y cadena de suministro |
 | [Modelo de amenazas](docs/THREAT-MODEL.md) | STRIDE, trust boundaries y riesgos residuales |
-| [Catálogo](docs/OPTIMIZATION-CATALOG.md) | 122 optimizaciones con evidencia, riesgo y flags |
+| [Catálogo](docs/OPTIMIZATION-CATALOG.md) | 129 optimizaciones con evidencia, riesgo y flags |
 | [Protocolo IPC](docs/IPC_PROTOCOL.md) | Envelope v2, payloads y cadena de validación |
 | [Transacciones](docs/TRANSACTIONS.md) | Fases, estados del journal y recuperación |
 | [Contribuir](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) | Flujo de trabajo y cambios por versión |
@@ -434,4 +434,4 @@ Proyecto privado: no se concede licencia de uso, copia, modificación ni distrib
 
 ---
 
-<p align="center"><i>CA-O 2.2.22 — Diagnóstico primero, evidencia después, transacción siempre.<br>Sin promesas, solo hechos medibles.</i></p>
+<p align="center"><i>CA-O 2.3.0 — Diagnóstico primero, evidencia después, transacción siempre.<br>Sin promesas, solo hechos medibles.</i></p>

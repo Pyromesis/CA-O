@@ -11,10 +11,10 @@ namespace CAO.Shared.Constants;
 public static class BuildConstants
 {
     // Version - SINGLE SOURCE OF TRUTH
-    public const string ProductVersion = "2.2.22";
+    public const string ProductVersion = "2.3.0";
     public const string ProductVersionMajor = "2";
-    public const string ProductVersionMinor = "2";
-    public const string ProductVersionPatch = "22";
+    public const string ProductVersionMinor = "3";
+    public const string ProductVersionPatch = "0";
 
     // Product Identity
     public const string ProductName = "CA-O";

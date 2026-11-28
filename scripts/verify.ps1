@@ -161,8 +161,11 @@ Assert-Gate "SBOM CycloneDX" {
 # Gate 9: Version Consistency
 Assert-Gate "Version Consistency" {
     $expected = $ProductVersion
+    # Version.props es la fuente única; Directory.Build.props solo la importa.
+    $versionProps = Get-Content (Join-Path $repoRoot "Version.props") -Raw
+    if ($versionProps -notmatch "<Version>$([regex]::Escape($expected))</Version>") { throw "Version.props version mismatch" }
     $buildProps = Get-Content (Join-Path $repoRoot "Directory.Build.props") -Raw
-    if ($buildProps -notmatch "<Version>$expected</Version>") { throw "Directory.Build.props version mismatch" }
+    if ($buildProps -notmatch '<Import Project="Version\.props"') { throw "Directory.Build.props must import Version.props" }
     $constants = Get-Content (Join-Path $repoRoot "src\CA-O.Shared\Constants\BuildConstants.cs") -Raw
     $pattern = 'public const string ProductVersion = "' + [regex]::Escape($expected) + '"'
     if ($constants -notmatch $pattern) { throw "BuildConstants version mismatch" }

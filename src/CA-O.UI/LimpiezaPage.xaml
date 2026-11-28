@@ -513,6 +513,14 @@
                                     </StackPanel>
                                     <Button Grid.Column="1" Content="Limpiar" Tag="cleanup-browser-code-cache" Click="OnCleanClick" Style="{StaticResource LimpiezaActionButtonStyle}" VerticalAlignment="Center" AutomationProperties.Name="Limpiar cachés de navegadores" ToolTipService.ToolTip="Vacía cachés regenerables de Chrome, Edge y Teams (nunca sesiones ni contraseñas). Cierra cada app primero o se omite lo en uso."/>
                                 </Grid>
+                                <Grid ColumnSpacing="12" Padding="0,8,0,8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Informes de crash de navegadores" Style="{StaticResource CaoListItemTitleStyle}"/>
+                                        <TextBlock Text="Crashpad de Chrome/Edge de +30 días. Nunca perfiles ni sesiones." Style="{StaticResource CaoListItemDetailStyle}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button x:Name="CleanupBrowserCrashReportsButton" Grid.Column="1" Content="Limpiar" Tag="cleanup-browser-crash-reports" Click="OnCleanClick" Style="{StaticResource LimpiezaActionButtonStyle}" VerticalAlignment="Center" AutomationProperties.Name="Limpiar informes de crash de navegadores" ToolTipService.ToolTip="Solo Crashpad\reports\*.dmp de más de 30 días. No toca cachés, contraseñas, historial ni sesiones. Pide confirmación."/>
+                                </Grid>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="0">
                                 <Grid ColumnSpacing="12" Padding="0,8,0,8">
@@ -554,6 +562,22 @@
                                         <TextBlock Text="Se vuelven a descargar al instalar." Style="{StaticResource CaoListItemDetailStyle}"/>
                                     </StackPanel>
                                     <Button Grid.Column="1" Content="Limpiar" Tag="cleanup-developer-caches" Click="OnCleanClick" Style="{StaticResource LimpiezaActionButtonStyle}" VerticalAlignment="Center" AutomationProperties.Name="Limpiar cachés de desarrollo" ToolTipService.ToolTip="Solo cachés de descarga, nunca proyectos ni node_modules. Pueden ser varios GB. Pide confirmación."/>
+                                </Grid>
+                                <Grid ColumnSpacing="12" Padding="0,8,0,8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Caché HTTP de NuGet" Style="{StaticResource CaoListItemTitleStyle}"/>
+                                        <TextBlock Text="v3-cache y Scratch. Nunca paquetes globales ni proyectos." Style="{StaticResource CaoListItemDetailStyle}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button x:Name="CleanupNugetHttpCacheButton" Grid.Column="1" Content="Limpiar" Tag="cleanup-nuget-http-cache" Click="OnCleanClick" Style="{StaticResource LimpiezaActionButtonStyle}" VerticalAlignment="Center" AutomationProperties.Name="Limpiar caché HTTP de NuGet" ToolTipService.ToolTip="Borra solo la caché HTTP y temporales de NuGet de más de un día. Los paquetes se vuelven a descargar si hacen falta."/>
+                                </Grid>
+                                <Grid ColumnSpacing="12" Padding="0,8,0,8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Descargas de Gradle" Style="{StaticResource CaoListItemTitleStyle}"/>
+                                        <TextBlock Text="Dependencias de +1 día. Nunca código ni proyectos." Style="{StaticResource CaoListItemDetailStyle}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button x:Name="CleanupGradleDownloadCacheButton" Grid.Column="1" Content="Limpiar" Tag="cleanup-gradle-download-cache" Click="OnCleanClick" Style="{StaticResource LimpiezaActionButtonStyle}" VerticalAlignment="Center" AutomationProperties.Name="Limpiar descargas de Gradle" ToolTipService.ToolTip="Solo .gradle\caches\modules-2\files-2.1. Las dependencias se vuelven a descargar al compilar."/>
                                 </Grid>
                             </StackPanel>
                         </Grid>

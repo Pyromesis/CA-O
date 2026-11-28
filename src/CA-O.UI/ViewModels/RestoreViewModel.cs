@@ -100,11 +100,11 @@ public sealed partial class RestoreViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task RevertAsync(string snapshotId, CancellationToken ct)
+    public async Task RevertAsync(string snapshotId, CancellationToken ct)
     {
         try
         {
-            var resp = await _pipe.SendAsync(CAO.Shared.IPC.PrivilegedOperationKind.RevertOptimization, snapshotId, ct);
+            var resp = await _pipe.RevertSnapshotAsync(snapshotId, ct);
             RecoveryHint = resp is { Accepted: true } ? "✓ Reversión solicitada y aceptada." : $"Rechazado [{resp?.ErrorCode}]: {resp?.SafeMessage}";
         }
         catch (Exception ex)

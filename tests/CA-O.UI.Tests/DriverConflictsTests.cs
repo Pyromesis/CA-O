@@ -1,5 +1,7 @@
 using CAO.Shared;
+using CAO.Shared.IPC;
 using CAO.UI.Helpers;
+using System.Text.Json;
 using Xunit;
 
 namespace CAO.UI.Tests;
@@ -55,5 +57,35 @@ public sealed class DriverConflictsTests
     public void FormatDriverDate_ParsesOrPassesThrough(string input, string expected)
     {
         Assert.Equal(expected, DriverConflicts.FormatDriverDate(input));
+    }
+
+    [Fact]
+    public void PhantomBatches_PreserveEveryIdWithinTheProtocolCountLimit()
+    {
+        var ids = Enumerable.Range(1, 250).Select(i => $"SWD\\TEST\\{i}").ToList();
+
+        var batches = DriverConflicts.BatchPhantomIds(ids);
+
+        Assert.Equal(new[] { 100, 100, 50 }, batches.Select(b => b.Count));
+        Assert.Equal(ids, batches.SelectMany(b => b));
+        Assert.All(batches, batch => Assert.InRange(batch.Count, 1, 200));
+    }
+
+    [Fact]
+    public void PhantomBatches_WorstCaseValidIdsFitTheIpcSizeLimit()
+    {
+        var longestId = "SWD\\" + new string('\\', 252);
+        var batch = DriverConflicts.BatchPhantomIds(Enumerable.Repeat(longestId, 100).ToList()).Single();
+        var request = new IpcRequest(
+            IpcProtocol.Version,
+            Guid.NewGuid(),
+            Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)),
+            DateTime.UtcNow,
+            PrivilegedOperationKind.RemovePhantomDevices,
+            new RemovePhantomDevicesPayload(batch));
+
+        var json = JsonSerializer.Serialize(request, JsonSerializerOptions.Web);
+
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(json) <= IpcProtocol.MaxRequestBytes);
     }
 }

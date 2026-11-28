@@ -21,4 +21,8 @@ public static class OperationResultCodes
     /// </summary>
     public static string WireCode(string? engineError) =>
         string.IsNullOrWhiteSpace(engineError) ? ErrorCodes.TxnApplyFailed : engineError.Trim();
+
+    /// <summary>Conserva el informe real de una operación exitosa, nunca el de un fallo.</summary>
+    public static string? SuccessText(OperationResult result) =>
+        result.Success && !string.IsNullOrWhiteSpace(result.MessageEs) ? result.MessageEs.Trim() : null;
 }

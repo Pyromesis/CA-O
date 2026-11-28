@@ -203,19 +203,38 @@
                         </Border>
                         <StackPanel Spacing="2" VerticalAlignment="Center">
                             <TextBlock Text="Inventario" Style="{StaticResource CaoSectionTitleStyle}"/>
-                            <TextBlock Text="Todos los drivers detectados (filtra por texto)" Style="{StaticResource CaoSectionSubtitleStyle}"/>
+                            <TextBlock Text="Todos los drivers detectados (filtra por texto y estado)" Style="{StaticResource CaoSectionSubtitleStyle}"/>
                         </StackPanel>
                     </StackPanel>
                     <Border Style="{StaticResource CaoDividerStyle}"/>
-                    <TextBox x:Name="SearchBox" Style="{StaticResource CaoTextBoxStyle}" PlaceholderText="Filtrar por nombre, clase o fabricante…" TextChanged="OnSearchChanged" AutomationProperties.Name="Filtrar drivers"/>
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBox x:Name="SearchBox" Style="{StaticResource CaoTextBoxStyle}" PlaceholderText="Filtrar por nombre, clase o fabricante…" TextChanged="OnSearchChanged" AutomationProperties.Name="Filtrar drivers"/>
+                        <ComboBox x:Name="InventoryStateFilter" Grid.Column="1" MinWidth="180" SelectedIndex="0" SelectionChanged="OnInventoryStateFilterChanged" AutomationProperties.Name="Filtrar drivers por estado">
+                            <ComboBoxItem Content="Todos" Tag="All"/>
+                            <ComboBoxItem Content="Problemas" Tag="Problems"/>
+                            <ComboBoxItem Content="Sin controlador" Tag="MissingDriver"/>
+                            <ComboBoxItem Content="Sin firmar" Tag="Unsigned"/>
+                            <ComboBoxItem Content="Fantasmas" Tag="Phantoms"/>
+                        </ComboBox>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Button x:Name="ExportInventoryButton" Content="Exportar CSV" Click="OnExportInventoryCsvClick" IsEnabled="False" Style="{StaticResource CaoActionButtonStyle}" MinWidth="140" AutomationProperties.Name="Exportar inventario filtrado a CSV"/>
+                        <Button x:Name="OpenDeviceManagerButton" Content="Administrador de dispositivos" Click="OnOpenDeviceManagerClick" Style="{StaticResource CaoActionButtonStyle}" MinWidth="220" AutomationProperties.Name="Abrir Administrador de dispositivos"/>
+                    </StackPanel>
                     <TextBlock x:Name="InventoryCountText" FontSize="11" Opacity="0.7"/>
+                    <TextBlock x:Name="InventoryStatusText" FontSize="11" Opacity="0.8" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed"/>
                     <ListView x:Name="DriversList" MaxHeight="420" SelectionMode="None" AutomationProperties.Name="Lista de drivers">
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Spacing="2" Padding="0,6">
-                                    <TextBlock Text="{Binding Title}" Style="{StaticResource CaoListItemTitleStyle}"/>
-                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource CaoListItemDetailStyle}" FontFamily="Consolas"/>
-                                </StackPanel>
+                                <Grid ColumnSpacing="10" Padding="0,6">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{Binding Title}" Style="{StaticResource CaoListItemTitleStyle}"/>
+                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource CaoListItemDetailStyle}" FontFamily="Consolas"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="Detalle" Tag="{Binding}" Click="OnDriverDetailsClick" VerticalAlignment="Center" Style="{StaticResource CaoActionButtonStyle}" MinWidth="84" AutomationProperties.Name="Ver detalle del dispositivo"/>
+                                </Grid>
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>

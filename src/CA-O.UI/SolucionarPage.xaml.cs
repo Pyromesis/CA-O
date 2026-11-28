@@ -72,6 +72,14 @@ public sealed partial class SolucionarPage : Page
             "DISM descarga de Windows Update lo necesario y tarda de 10 a 30 minutos. Necesita internet. ¿Continuar?",
         "restart-xbox-services" =>
             "Cierra antes los juegos de Xbox o Game Pass abiertos. ¿Continuar?",
+        "restart-update-transfer-services" =>
+            "Las descargas de Windows Update se interrumpirán unos segundos. No se borra ninguna caché ni configuración. ¿Continuar?",
+        "restart-store-app-services" =>
+            "Cierra Microsoft Store y las instalaciones de apps en curso. No se borran cuentas, apps ni datos. ¿Continuar?",
+        "restart-windows-biometric-service" =>
+            "Windows Hello dejará de responder unos segundos. No se eliminan huellas, PIN ni datos biométricos. ¿Continuar?",
+        "restart-camera-frame-server" =>
+            "Cierra Teams, Zoom, OBS, navegador y cualquier app que esté usando la cámara. ¿Continuar?",
         "rebuild-font-cache" =>
             "Algunas apps abiertas pueden mostrar texto raro hasta reiniciarlas. ¿Continuar?",
         _ => "Es seguro pero interrumpe unos segundos (pantalla o red según el caso). ¿Continuar?",
@@ -88,14 +96,21 @@ public sealed partial class SolucionarPage : Page
         "rebuild-font-cache" => VideoStatusText,
         "flush-dns-cache" or "restart-dns-client" or "renew-ip-address" or "clear-arp-cache"
             or "restart-wlan-service" or "reset-network-stack-repair" => NetworkStatusText,
-        "restart-xbox-services" or "restart-text-input-service" => GamesFixStatusText,
+        "restart-xbox-services" or "restart-text-input-service" or "restart-store-app-services" => GamesFixStatusText,
         "restart-print-spooler" => PrintStatusText,
+        "restart-windows-biometric-service" or "restart-camera-frame-server" => DevicesStatusText,
         _ => SystemStatusText,
     };
 
     private static bool IsExplorerFix(string id) =>
         id.Equals("restart-windows-explorer", StringComparison.Ordinal) ||
         id.Equals("recover-windows-explorer", StringComparison.Ordinal);
+
+    internal static string SuccessDetail(CAO.Shared.IPC.IpcResponse? response)
+    {
+        var detail = response?.SafeMessage?.Trim();
+        return string.IsNullOrWhiteSpace(detail) ? "Solucionado." : detail;
+    }
 
     private async Task RunFixAsync(string optimizationId, TextBlock? target, bool confirm)
     {
@@ -126,8 +141,9 @@ public sealed partial class SolucionarPage : Page
             var response = await pipe.ApplyAsync(optimizationId, cts.Token);
             if (response is { Accepted: true })
             {
-                if (target != null) target.Text = $"{optimizationId}: ✓ Solucionado.";
-                ShowFixProgress($"✓ {optimizationId} solucionado.");
+                var detail = SuccessDetail(response);
+                if (target != null) target.Text = $"{optimizationId}: ✓ {detail}";
+                ShowFixProgress($"✓ {optimizationId}: {detail}");
                 Mascot.CelebrateThenIdle(DispatcherQueue);
                 try { await Task.Delay(1500); } catch { }
                 HideFixProgress();

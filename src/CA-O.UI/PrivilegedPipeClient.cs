@@ -45,6 +45,14 @@ public sealed class PrivilegedPipeClient
     private static bool IsHeavyOptimization(ITypedPayload payload) =>
         payload is IOptimizationIdPayload p && HeavyOptimizationIds.Contains(p.OptimizationId);
 
+    internal static TimeSpan ResponseTimeoutFor(
+        PrivilegedOperationKind operation,
+        ITypedPayload payload,
+        bool snapshotRevert = false) =>
+        snapshotRevert || HeavyOperations.Contains(operation) || IsHeavyOptimization(payload)
+            ? ResponseTimeoutHeavy
+            : ResponseTimeoutDefault;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -121,7 +129,8 @@ public sealed class PrivilegedPipeClient
     public async Task<IpcResponse?> SendPayloadAsync(
         PrivilegedOperationKind operation,
         ITypedPayload payload,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool snapshotRevert = false)
     {
         await using var pipe = new NamedPipeClientStream(
             ".", IpcConstants.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -186,9 +195,7 @@ public sealed class PrivilegedPipeClient
             // acotado. Una escritura agotada cae en el catch de
             // OperationCanceledException y se traduce en un rechazo IPC limpio
             // (CAO-IPC-007), no en una excepcion que tumba el lote de la UI.
-            var responseCeiling = HeavyOperations.Contains(operation) || IsHeavyOptimization(payload)
-                ? ResponseTimeoutHeavy
-                : ResponseTimeoutDefault;
+            var responseCeiling = ResponseTimeoutFor(operation, payload, snapshotRevert);
             using var exchangeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             exchangeCts.CancelAfter(responseCeiling);
             using (var writer = new StreamWriter(pipe, System.Text.Encoding.UTF8, 1024, leaveOpen: true) { AutoFlush = true })
@@ -251,6 +258,18 @@ public sealed class PrivilegedPipeClient
 
     public async Task<IpcResponse?> RevertAsync(string optimizationId, CancellationToken ct = default) =>
         Map(await SendAsync(PrivilegedOperationKind.RevertOptimization, optimizationId, ct));
+
+    /// <summary>
+    /// Revertir desde Restaurar usa un TransactionId, no el ID de la optimización:
+    /// sin esta marca el clasificador no puede saber que DISM/defrag pueden tardar
+    /// minutos y cortaría la respuesta a los 90 segundos.
+    /// </summary>
+    public async Task<IpcResponse?> RevertSnapshotAsync(string snapshotId, CancellationToken ct = default) =>
+        Map(await SendPayloadAsync(
+            PrivilegedOperationKind.RevertOptimization,
+            new RevertOptimizationPayload(snapshotId),
+            ct,
+            snapshotRevert: true));
 
     /// <summary>
     /// Cierra una transaccion pendiente de recuperacion.

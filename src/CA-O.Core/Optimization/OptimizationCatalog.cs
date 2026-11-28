@@ -203,6 +203,11 @@ public static class OptimizationCatalog
     public static readonly CleanupVsCodeCache CleanupVsCodeCache = new();
     public static readonly CleanupDeveloperCaches CleanupDeveloperCaches = new();
 
+    // Ampliación segura: solo cachés acotadas, nunca perfiles ni proyectos
+    public static readonly CleanupBrowserCrashReports CleanupBrowserCrashReports = new();
+    public static readonly CleanupNugetHttpCache CleanupNugetHttpCache = new();
+    public static readonly CleanupGradleDownloadCache CleanupGradleDownloadCache = new();
+
     // 2.2.20: solucionar
     public static readonly RenewIpAddress RenewIpAddress = new();
     public static readonly ClearArpCache ClearArpCache = new();
@@ -212,6 +217,10 @@ public static class OptimizationCatalog
     public static readonly RebuildFontCache RebuildFontCache = new();
     public static readonly RunSystemFileChecker RunSystemFileChecker = new();
     public static readonly RepairWindowsImage RepairWindowsImage = new();
+    public static readonly RestartUpdateTransferServices RestartUpdateTransferServices = new();
+    public static readonly RestartStoreAppServices RestartStoreAppServices = new();
+    public static readonly RestartWindowsBiometricService RestartWindowsBiometricService = new();
+    public static readonly RestartCameraFrameServer RestartCameraFrameServer = new();
 
     // Startup (new)
     public static readonly DisableUnnecessaryStartupApps DisableUnnecessaryStartupApps = new();
@@ -243,7 +252,7 @@ public static class OptimizationCatalog
     public static readonly RestartWindowsExplorer RestartWindowsExplorer = new();
     public static readonly RecoverWindowsExplorer RecoverWindowsExplorer = new();
 
-    /// <summary>Production catalog: 122 verified optimizations. All optimizations are now in production.</summary>
+    /// <summary>Production catalog: 129 verified optimizations. All optimizations are now in production.</summary>
     public static IReadOnlyList<IOptimization> All { get; } = new IOptimization[]
     {
         DisableBackgroundApps,
@@ -343,6 +352,9 @@ public static class OptimizationCatalog
         CleanupOldSystemLogs,
         CleanupVsCodeCache,
         CleanupDeveloperCaches,
+        CleanupBrowserCrashReports,
+        CleanupNugetHttpCache,
+        CleanupGradleDownloadCache,
         // Startup Phase 5: promoted from legacy
         DisableUnnecessaryStartupApps,
         DisableHeavyStartupApps,
@@ -378,6 +390,10 @@ public static class OptimizationCatalog
         RebuildFontCache,
         RunSystemFileChecker,
         RepairWindowsImage,
+        RestartUpdateTransferServices,
+        RestartStoreAppServices,
+        RestartWindowsBiometricService,
+        RestartCameraFrameServer,
     };
 
     /// <summary>Catálogo completo histórico (67) - solo para tests de trazabilidad docs ↔ código. No usar en producción.</summary>

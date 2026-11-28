@@ -1,7 +1,7 @@
 # Política de privacidad — CA-O
 
 Titular: CA-NEXT-PROJECT · Contacto: ca.next.project@gmail.com
-Última actualización: 2026-09-29. Versión vigente para CA-O 2.2.0 y siguientes.
+Última actualización: 2026-11-28. Versión vigente para CA-O 2.3.0 y siguientes.
 
 ## Resumen
 
@@ -16,6 +16,10 @@ no usa cuentas, cookies, publicidad ni rastreadores. Sus datos de diagnóstico
   `%ProgramData%\CA-O`). Usted puede borrarlos desinstalando o eliminando
   esas carpetas.
 - Ninguno de estos datos sale del equipo por iniciativa de CA-O.
+- Los informes JSON de Red gaming y CSV del inventario de drivers se crean solo
+  cuando usted los exporta y se guardan donde usted elija (o en Documentos si
+  el selector falla). Compartirlos es una decisión suya; el CSV puede contener
+  identificadores de hardware.
 
 ## Únicas conexiones de red (todas con un fin visible para usted)
 
@@ -23,7 +27,9 @@ no usa cuentas, cookies, publicidad ni rastreadores. Sus datos de diagnóstico
 |---|---|---|
 | `api.github.com` + `github.com` (releases oficiales) | Al buscar actualizaciones o descargarlas | Petición de versión/disponibilidad y descarga del paquete elegido. Su IP será visible para GitHub/Microsoft como en cualquier visita web. |
 | `catalog.update.microsoft.com` | Solo si usted pide descargar un driver | Descarga del paquete oficial de Microsoft que usted eligió. |
-| `speed.cloudflare.com` | Solo al ejecutar la prueba de velocidad/bufferbloat | Tráfico de medición (subida/bajada) necesario para medir su conexión. |
+| `dynamodb.<región>.amazonaws.com` | Solo si usted pulsa «Medir regiones» | Conexiones TCP de latencia/jitter/pérdida a las regiones AWS elegidas; no se envían archivos ni datos personales. |
+| `1.1.1.1` y `speed.cloudflare.com` | Solo al confirmar la prueba de bufferbloat | Ping y tráfico de medición acotado (aprox. 40 MB entre descarga y subida); no se envían archivos ni datos personales. |
+| Servidores DNS públicos y destinos que usted escriba | Solo al ejecutar un benchmark DNS, monitor o traceroute | Consultas DNS, conexiones TCP o ICMP de medición a ese destino. Usted decide el host y el puerto. |
 | Páginas de soporte de fabricantes (Dell, Lenovo, HP…) | Solo si usted abre el enlace | Se abre su navegador; rigen las políticas de esas webs. |
 | Correo a ca.next.project@gmail.com | Solo si usted escribe | Recibimos lo que usted decida enviarnos (descripción, versión, logs si los adjunta). |
 

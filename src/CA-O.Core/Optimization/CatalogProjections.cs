@@ -19,6 +19,9 @@ public static class CatalogProjections
         // 2.2.20
         "renew-ip-address", "clear-arp-cache", "restart-wlan-service", "restart-xbox-services",
         "restart-text-input-service", "rebuild-font-cache", "run-system-file-checker", "repair-windows-image",
+        // Ampliación segura
+        "restart-update-transfer-services", "restart-store-app-services",
+        "restart-windows-biometric-service", "restart-camera-frame-server",
     };
 
     public static readonly IReadOnlySet<string> DiagnosticIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

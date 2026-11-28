@@ -16,6 +16,16 @@ public static class DriverConflicts
 
     public static bool IsUnsigned(DriverDiagnostic driver) => driver.IsSigned == false;
 
+    /// <summary>
+    /// Divide la limpieza para respetar tanto el máximo de 200 IDs del IPC como
+    /// su límite de 64 KB incluso con IDs de 256 caracteres escapados en JSON.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<string>> BatchPhantomIds(IReadOnlyList<string> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        return ids.Chunk(100).Select(batch => (IReadOnlyList<string>)batch).ToList();
+    }
+
     public static string SignedLabel(bool? signed) => signed switch
     {
         true => "Firmado",

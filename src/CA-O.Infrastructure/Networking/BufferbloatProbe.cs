@@ -27,19 +27,20 @@ public sealed class BufferbloatProbe
     private const string DownloadUrl = "https://speed.cloudflare.com/__down?bytes=20000000";
     private const string UploadUrl = "https://speed.cloudflare.com/__up";
     private const int PingAttempts = 6;
+    public const string DiagnosticTarget = "1.1.1.1";
+    internal const int MaxUploadBytes = 20 * 1024 * 1024;
+    private const int UploadChunkBytes = 4 * 1024 * 1024;
 
     public async Task<BufferbloatReport> MeasureAsync(CancellationToken ct = default)
     {
-        var gateway = FindGateway();
-        if (gateway is null)
-        {
-            throw new InvalidOperationException("No hay puerta de enlace activa para medir bufferbloat.");
-        }
+        // Bufferbloat es un diagnóstico WAN: medir solo el router local no prueba
+        // la cola del proveedor. El destino remoto es fijo y el usuario confirma
+        // explícitamente la descarga/subida antes de ejecutar esta sonda.
+        var target = IPAddress.Parse(DiagnosticTarget);
+        var idle = await MeasureLatencyAsync(target, ct);
 
-        var idle = await MeasureLatencyAsync(gateway, ct);
-
-        var downloadLoaded = await MeasureLoadedAsync(gateway, loadDownload: true, ct);
-        var uploadLoaded = await MeasureLoadedAsync(gateway, loadDownload: false, ct);
+        var downloadLoaded = await MeasureLoadedAsync(target, loadDownload: true, ct);
+        var uploadLoaded = await MeasureLoadedAsync(target, loadDownload: false, ct);
 
         return new BufferbloatReport(
             ToMeasurement(idle, downloadLoaded),
@@ -52,23 +53,6 @@ public sealed class BufferbloatProbe
         loaded.Median,
         loaded.Median is null ? null : Math.Round((loaded.Median.Value - idleMedian) / idleMedian * 100, 1),
         loaded.Loss);
-
-    private static IPAddress? FindGateway()
-    {
-        try
-        {
-            return NetworkInterface.GetAllNetworkInterfaces()
-                .Where(nic => nic.OperationalStatus == OperationalStatus.Up &&
-                              nic.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-                .SelectMany(nic => nic.GetIPProperties().GatewayAddresses)
-                .Select(gateway => gateway.Address)
-                .FirstOrDefault(address => address is not null && !IPAddress.IsLoopback(address));
-        }
-        catch
-        {
-            return null;
-        }
-    }
 
     private static async Task<double> MeasureLatencyAsync(IPAddress target, CancellationToken ct)
     {
@@ -178,8 +162,8 @@ public sealed class BufferbloatProbe
         try
         {
             using var client = new HttpClient();
-            using var content = new ByteArrayContent(new byte[4 * 1024 * 1024]);
-            while (!ct.IsCancellationRequested)
+            using var content = new ByteArrayContent(new byte[UploadChunkBytes]);
+            for (var sent = 0; sent < MaxUploadBytes && !ct.IsCancellationRequested; sent += UploadChunkBytes)
             {
                 await client.PostAsync(UploadUrl, content, ct);
             }

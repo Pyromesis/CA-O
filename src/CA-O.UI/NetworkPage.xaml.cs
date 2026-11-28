@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -34,6 +35,9 @@ public sealed partial class NetworkPage : Page
     private List<NetworkRegionRow> _regionRows = [];
     private CancellationTokenSource? _liveCts;
     private CancellationTokenSource? _measureCts;
+    private (string Host, int Port, LatencyStats Stats)? _baseline;
+    private LatencyComparison? _comparison;
+    private BufferbloatReport? _bufferbloat;
     private bool _busy;
 
     public NetworkPage()
@@ -122,6 +126,7 @@ public sealed partial class NetworkPage : Page
 
             _regionRows = rows.OrderBy(r => r.SortKey).ToList();
             RegionsList.ItemsSource = _regionRows;
+            UpdateExportState();
             var best = _regionRows.FirstOrDefault(r => r.SortKey < double.MaxValue);
             RegionsStatusText.Text = best is null
                 ? "Ninguna región respondió. Revisa la conexión o el firewall."
@@ -433,6 +438,223 @@ public sealed partial class NetworkPage : Page
         {
             BoostProgress.Visibility = Visibility.Collapsed;
             BoostApplyButton.IsEnabled = true;
+        }
+    }
+
+    // ---------- Comparación A/B, bufferbloat e informe ----------
+
+    private static async Task<LatencyStats> MeasureTargetAsync(string host, int port, CancellationToken ct)
+    {
+        var address = await GameRouteProbe.ResolveAsync(host, ct);
+        return address is null
+            ? LatencyStats.From(Enumerable.Repeat<double?>(null, RegionSamples).ToList())
+            : await GameRouteProbe.MeasureAsync(address, port, RegionSamples, 150, ct);
+    }
+
+    private async void OnCaptureBaselineClick(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        if (!GameRegionCatalog.TryParseCustomTarget(TargetBox.Text, out var host, out var port))
+        {
+            BaselineStatusText.Text = "Selecciona una región o escribe un destino válido antes de capturar la base.";
+            return;
+        }
+        _busy = true;
+        CaptureBaselineButton.IsEnabled = false;
+        CompareBaselineButton.IsEnabled = false;
+        BaselineStatusText.Text = $"Midiendo base en {host}:{port}…";
+        _measureCts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        try
+        {
+            var stats = await MeasureTargetAsync(host, port, _measureCts.Token);
+            if (stats.MedianMs is null) throw new InvalidOperationException("El destino no devolvió respuestas suficientes.");
+            _baseline = (host, port, stats);
+            _comparison = null;
+            BaselineStatusText.Text = $"Base guardada: {host}:{port} · mediana {Ms(stats.MedianMs)} · jitter {Ms(stats.JitterMs)} · pérdida {stats.LossPercent:0.#} %. Aplica o cambia algo y pulsa 'Comparar ahora'.";
+        }
+        catch (Exception ex)
+        {
+            BaselineStatusText.Text = ex is OperationCanceledException
+                ? "Captura de base cancelada."
+                : $"No se pudo capturar la base: {ex.Message}";
+            if (ex is not OperationCanceledException) App.WriteCrashLog(ex);
+        }
+        finally
+        {
+            CaptureBaselineButton.IsEnabled = true;
+            CompareBaselineButton.IsEnabled = _baseline is not null;
+            _busy = false;
+        }
+    }
+
+    private async void OnCompareBaselineClick(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _baseline is not { } baseline) return;
+        if (!GameRegionCatalog.TryParseCustomTarget(TargetBox.Text, out var host, out var port)
+            || !host.Equals(baseline.Host, StringComparison.OrdinalIgnoreCase) || port != baseline.Port)
+        {
+            BaselineStatusText.Text = $"El destino debe ser el mismo de la base: {baseline.Host}:{baseline.Port}.";
+            return;
+        }
+        _busy = true;
+        CompareBaselineButton.IsEnabled = false;
+        CaptureBaselineButton.IsEnabled = false;
+        BaselineStatusText.Text = $"Repitiendo la medición en {host}:{port}…";
+        _measureCts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        try
+        {
+            var candidate = await MeasureTargetAsync(host, port, _measureCts.Token);
+            _comparison = LatencyComparison.Compare(baseline.Stats, candidate);
+            BaselineStatusText.Text = _comparison.CanCompare
+                ? $"A/B: mediana {SignedDelta(_comparison.MedianDeltaMs)} · p95 {SignedDelta(_comparison.P95DeltaMs)} · jitter {SignedDelta(_comparison.JitterDeltaMs)} · pérdida {SignedDelta(_comparison.LossDeltaPercentagePoints, " p. p.")}. Solo son dos mediciones; no demuestran la causa."
+                : _comparison.ReasonEs;
+            UpdateExportState();
+        }
+        catch (Exception ex)
+        {
+            BaselineStatusText.Text = ex is OperationCanceledException
+                ? "Comparación cancelada."
+                : $"No se pudo comparar: {ex.Message}";
+            if (ex is not OperationCanceledException) App.WriteCrashLog(ex);
+        }
+        finally
+        {
+            CompareBaselineButton.IsEnabled = _baseline is not null;
+            CaptureBaselineButton.IsEnabled = true;
+            _busy = false;
+        }
+    }
+
+    private static string SignedDelta(double? value, string suffix = " ms") =>
+        value is null ? "—" : $"{value.Value:+0.0;-0.0;0.0}{suffix}";
+
+    private async void OnBufferbloatClick(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        var confirm = new ContentDialog
+        {
+            Title = "Medir latencia bajo carga",
+            Content = new TextBlock
+            {
+                Text = "Se medirá 1.1.1.1 en reposo y durante una descarga y una subida acotadas (aprox. 40 MB en total). Pausa juegos y otras descargas para no contaminar el resultado. No se cambia ningún ajuste ni servicio. ¿Continuar?",
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = "Medir",
+            CloseButtonText = "Cancelar",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = Content.XamlRoot,
+        };
+        if (await UiDialogs.ShowAsync(confirm) != ContentDialogResult.Primary) return;
+
+        _busy = true;
+        BufferbloatButton.IsEnabled = false;
+        BufferbloatProgress.Visibility = Visibility.Visible;
+        BufferbloatText.Text = "Midiendo reposo y carga; puede tardar unos segundos…";
+        _measureCts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        try
+        {
+            _bufferbloat = await new BufferbloatProbe().MeasureAsync(_measureCts.Token);
+            BufferbloatText.Text =
+                $"Descarga: {FormatBufferbloat(_bufferbloat.Download)}\nSubida: {FormatBufferbloat(_bufferbloat.Upload)}\nDestino: {BufferbloatProbe.DiagnosticTarget}. Medición puntual, no una promesa de mejora.";
+            UpdateExportState();
+        }
+        catch (OperationCanceledException)
+        {
+            BufferbloatText.Text = "Medición cancelada; no hay un informe completo.";
+        }
+        catch (Exception ex)
+        {
+            BufferbloatText.Text = $"No se pudo medir: {ex.Message}";
+            App.WriteCrashLog(ex);
+        }
+        finally
+        {
+            BufferbloatProgress.Visibility = Visibility.Collapsed;
+            BufferbloatButton.IsEnabled = true;
+            _busy = false;
+        }
+    }
+
+    private static string FormatBufferbloat(BufferbloatMeasurement measurement)
+    {
+        var loaded = measurement.LoadedMedianMs is null ? "sin respuesta" : Ms(measurement.LoadedMedianMs);
+        var increase = measurement.LatencyIncreasePercent is null
+            ? "sin incremento calculable"
+            : $"{measurement.LatencyIncreasePercent.Value:+0.0;-0.0;0.0} %";
+        return $"reposo {Ms(measurement.IdleMedianMs)} → carga {loaded} · incremento {increase} · pérdidas bajo carga {measurement.LossUnderLoad}";
+    }
+
+    private void UpdateExportState()
+    {
+        try
+        {
+            ExportNetworkReportButton.IsEnabled = _regionRows.Count > 0 || _comparison is not null || _bufferbloat is not null;
+        }
+        catch { }
+    }
+
+    private async void OnExportNetworkReportClick(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        var reportRows = _regionRows.Select(row => new NetworkRegionReportRow(
+            row.RegionId, row.Name, row.Area, row.PingText, row.JitterText, row.LossText, row.GradeText)).ToList();
+        if (reportRows.Count == 0 && _comparison is null && _bufferbloat is null)
+        {
+            RegionsStatusText.Text = "Primero mide regiones, una comparación A/B o bufferbloat.";
+            return;
+        }
+
+        _busy = true;
+        ExportNetworkReportButton.IsEnabled = false;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var json = NetworkReportJson.Serialize(reportRows, _comparison, _bufferbloat);
+            var path = await TryPickNetworkReportPathAsync(cts.Token);
+            if (path is null)
+            {
+                RegionsStatusText.Text = "Exportación cancelada; no se creó ningún archivo.";
+                return;
+            }
+            await File.WriteAllTextAsync(path, json, cts.Token);
+            using var verified = JsonDocument.Parse(await File.ReadAllTextAsync(path, cts.Token));
+            if (verified.RootElement.GetProperty("regions").GetArrayLength() != reportRows.Count)
+                throw new InvalidOperationException("La verificación del informe guardado no coincide.");
+            RegionsStatusText.Text = $"Informe guardado y verificado: {path}";
+        }
+        catch (Exception ex)
+        {
+            RegionsStatusText.Text = $"No se pudo exportar: {ex.Message}";
+            App.WriteCrashLog(ex);
+        }
+        finally
+        {
+            _busy = false;
+            UpdateExportState();
+        }
+    }
+
+    private async Task<string?> TryPickNetworkReportPathAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            var window = MainWindow.Current;
+            if (window is null) throw new InvalidOperationException("No hay una ventana activa para elegir el destino.");
+            var picker = new Windows.Storage.Pickers.FileSavePicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(window));
+            picker.SuggestedFileName = $"cao-red-gaming-{DateTime.Now:yyyyMMdd-HHmmss}";
+            picker.FileTypeChoices.Add("JSON", new List<string> { ".json" });
+            picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary;
+            var file = await picker.PickSaveFileAsync();
+            ct.ThrowIfCancellationRequested();
+            return file?.Path;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch
+        {
+            var directory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            return Path.Combine(directory, $"cao-red-gaming-{DateTime.Now:yyyyMMdd-HHmmss}.json");
         }
     }
 

@@ -50,7 +50,7 @@ public sealed class OptimizationCatalogContractTests
     public void IdsAreUnique()
     {
         var ids = OptimizationCatalog.All.Select(o => o.Definition.Id).ToList();
-        Assert.Equal(122, ids.Count); // 92 −3 eliminadas −1 fusión gaming-power −1 fusión minidump −2 fusión Sense (3→1) +8 nuevas +1 Sense unificada = 93; 2.2.19: +4 input lag +3 red para juegos = 100; 2.2.20: +5 input lag/red +10 limpieza +8 solucionar -1 retirada (network-throttling) = 122
+        Assert.Equal(129, ids.Count); // 122 en 2.2.22 + 3 limpiezas acotadas + 4 solucionadores seguros = 129
         Assert.Equal(ids.Count, ids.Distinct(StringComparer.Ordinal).Count());
     }
 
