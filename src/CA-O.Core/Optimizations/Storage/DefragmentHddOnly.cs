@@ -87,7 +87,7 @@ public sealed class DefragmentHddOnly : IOptimization
         foreach (var volume in volumes)
         {
             ct.ThrowIfCancellationRequested();
-            var media = DiskMediaDetector.ResolveVolumeMedia(volume);
+            var media = DiskMediaDetector.ResolveVolumeMediaCached(volume);
             if (media is DiskMedia.Ssd or DiskMedia.Scm) { skippedSsd.Add(volume); continue; }
             if (media != DiskMedia.Hdd) { skippedUnknown.Add(volume); continue; }
 
@@ -144,7 +144,7 @@ public sealed class DefragmentHddOnly : IOptimization
             .Distinct()
             .Select(volume =>
             {
-                var media = DiskMediaDetector.ResolveVolumeMedia(volume);
+                var media = DiskMediaDetector.ResolveVolumeMediaCached(volume);
                 var after = media == DiskMedia.Hdd
                     ? "analizar y desfragmentar si ≥5%"
                     : media is DiskMedia.Ssd or DiskMedia.Scm

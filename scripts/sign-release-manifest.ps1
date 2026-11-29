@@ -26,10 +26,10 @@
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\sign-release-manifest.ps1 `
-        -ZipPath artifacts\CA-O-2.3.0-win-x64.zip
+        -ZipPath artifacts\CA-O-2.3.1-win-x64.zip
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\sign-release-manifest.ps1 `
-        -ZipPath artifacts\CA-O-2.3.0-win-x64.zip -KeyRole Recovery
+        -ZipPath artifacts\CA-O-2.3.1-win-x64.zip -KeyRole Recovery
 #>
 [CmdletBinding()]
 param(

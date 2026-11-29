@@ -18,6 +18,7 @@ public sealed partial class DashboardPage : Page
 {
     private readonly ViewModels.DashboardViewModel _vm;
     private bool _sampling;
+    private int _diskMediaGeneration;
     private DispatcherTimer? _sleepTimer;
     private DispatcherTimer? _celebrateTimer;
     private bool _analysisRunning;
@@ -74,6 +75,7 @@ public sealed partial class DashboardPage : Page
                 Helpers.UiAnimations.PlayEntrance(PageContent);
                 try { ArmSleepTimer(); } catch { /* la mascota nunca rompe la página */ }
                 RenderHub();
+                if (App.PersistedHydration is not null) await App.PersistedHydration;
                 if (uiState.Context is null)
                 {
                     try
@@ -98,6 +100,7 @@ public sealed partial class DashboardPage : Page
     /// </summary>
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        _diskMediaGeneration++;
         try { _sleepTimer?.Stop(); _celebrateTimer?.Stop(); } catch { }
         try
         {
@@ -297,10 +300,11 @@ public sealed partial class DashboardPage : Page
             var usedPct = (1 - (double)drive.TotalFreeSpace / drive.TotalSize) * 100;
             DiskFreeText.Text = $"{freeGb:0} GB";
             DiskTotalText.Text = $"libres en {drive.Name.TrimEnd('\\')} ({totalGb:0} GB)";
-            DiskSpecText.Text = $"{drive.DriveFormat} · {drive.VolumeLabel}{SystemDiskMediaSuffix(drive.Name)}";
+            DiskSpecText.Text = $"{drive.DriveFormat} · {drive.VolumeLabel}";
             DiskUseBar.Value = usedPct;
             DiskUsePctText.Text = $"{usedPct:0}%";
             DiskTitleText.Text = $"Disco {drive.Name.TrimEnd('\\')}";
+            _ = AppendDiskMediaAsync(drive.Name, ++_diskMediaGeneration);
         }
         catch
         {
@@ -310,6 +314,21 @@ public sealed partial class DashboardPage : Page
 
     private static string NormalizeRoot(string root) => root.TrimEnd('\\', '/').ToUpperInvariant();
 
+    /// <summary>Consulta WMI fuera del hilo UI y actualiza solo la generación vigente.</summary>
+    private async Task AppendDiskMediaAsync(string driveName, int generation)
+    {
+        try
+        {
+            var suffix = await Task.Run(() => SystemDiskMediaSuffix(driveName));
+            if (string.IsNullOrEmpty(suffix)) return;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (generation == _diskMediaGeneration) DiskSpecText.Text += suffix;
+            });
+        }
+        catch { }
+    }
+
     /// <summary>Medio del disco del sistema (" · SSD"/" · HDD"/""). Nunca lanza.</summary>
     private static string SystemDiskMediaSuffix(string driveName)
     {
@@ -317,7 +336,7 @@ public sealed partial class DashboardPage : Page
         {
             var volume = driveName.TrimEnd('\\', '/').ToUpperInvariant();
             if (volume.Length == 1) volume += ":";
-            return CAO.Core.Optimization.DiskMediaDetector.ResolveVolumeMedia(volume) switch
+            return CAO.Core.Optimization.DiskMediaDetector.ResolveVolumeMediaCached(volume) switch
             {
                 CAO.Core.Optimization.DiskMedia.Hdd => " · HDD",
                 CAO.Core.Optimization.DiskMedia.Ssd => " · SSD",

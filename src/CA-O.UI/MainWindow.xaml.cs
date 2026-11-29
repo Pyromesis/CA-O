@@ -113,6 +113,7 @@ public sealed partial class MainWindow : Window
     {
         Current = this;
         InitializeComponent();
+        App.BootMark("XAML principal inicializado");
         SystemBackdrop = new MicaBackdrop();
         try
         {
@@ -126,9 +127,11 @@ public sealed partial class MainWindow : Window
         if (Content is FrameworkElement root)
             root.ActualThemeChanged += (_, _) => UpdateCaptionButtonColors();
         TrySetWindowIcon();
+        App.BootMark("Chrome Mica preparado");
         var uiState = AppHost.Resolve<ViewModels.UiState>();
         _uiState = uiState;
         AttachTrayIcon();
+        App.BootMark("Bandeja preparada");
         uiState.LanguageChanged += (_, language) => ApplyLocalization();
         uiState.PropertyChanged += (_, e) =>
         {
@@ -153,6 +156,7 @@ public sealed partial class MainWindow : Window
         };
 
         Nav.SelectedItem = Nav.MenuItems[0];
+        App.BootMark("Dashboard inicial seleccionado");
         // El pie con textos de estado solo cabe con el panel abierto: en modo
         // compacto (52 px) se envolvía en una columna ilegible. Se oculta al
         // colapsar; el estado sigue visible en la barra superior.
@@ -176,6 +180,7 @@ public sealed partial class MainWindow : Window
         try
         {
             await Task.Delay(600); // dejar pintar el primer frame
+            if (App.PersistedHydration is not null) await App.PersistedHydration;
             if (!NeedsInitialAnalysis()) return;
             SelectRoute("analyze");
             await PromptInitialAnalysisAsync();
@@ -482,6 +487,7 @@ public sealed partial class MainWindow : Window
     private delegate nint TrayWndProc(nint hWnd, uint msg, nint wParam, nint lParam);
     private TrayWndProc? _traySubclass;
     private nint _prevWndProc;
+    private bool _initialWindowRestorePending = true;
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern nint SetWindowLongPtr(nint hWnd, int nIndex, TrayWndProc newProc);
@@ -505,6 +511,11 @@ public sealed partial class MainWindow : Window
         const nint scMinimize = 0xF020;
         if (msg == wmSysCommand && (wParam & 0xFFF0) == scMinimize && _uiState?.MinimizeToTray == true)
         {
+            if (_initialWindowRestorePending)
+            {
+                DispatcherQueue.TryEnqueue(RestoreFromTray);
+                return nint.Zero;
+            }
             DispatcherQueue.TryEnqueue(() =>
             {
                 AppWindow.Hide();
@@ -529,6 +540,7 @@ public sealed partial class MainWindow : Window
             _tray?.Hide();
         }
         catch { try { Activate(); } catch { } }
+        finally { _initialWindowRestorePending = false; }
     }
 
     private void SyncTrayMenu()

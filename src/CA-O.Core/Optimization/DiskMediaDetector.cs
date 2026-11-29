@@ -102,4 +102,33 @@ public static class DiskMediaDetector
 
     private static string EscapeWmi(string value) =>
         value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+
+    private static readonly object VolumeMediaCacheGate = new();
+    private static readonly Dictionary<string, (DiskMedia Media, DateTime Utc)> VolumeMediaCache = new(StringComparer.OrdinalIgnoreCase);
+    internal static Func<string, DiskMedia>? VolumeMediaResolverForTests { get; set; }
+
+    /// <summary>
+    /// Comparte por volumen la respuesta WMI durante diez minutos. El medio físico
+    /// no cambia con la carga de trabajo y repetir tres consultas WMI por página
+    /// solo congela el hilo que la invoca.
+    /// </summary>
+    public static DiskMedia ResolveVolumeMediaCached(string driveVolume, TimeSpan? maxAge = null)
+    {
+        var key = driveVolume.TrimEnd('\\', '/').ToUpperInvariant();
+        var now = DateTime.UtcNow;
+        var ttl = maxAge ?? TimeSpan.FromMinutes(10);
+        lock (VolumeMediaCacheGate)
+        {
+            if (VolumeMediaCache.TryGetValue(key, out var cached) && now - cached.Utc < ttl)
+                return cached.Media;
+            var media = (VolumeMediaResolverForTests ?? ResolveVolumeMedia)(driveVolume);
+            VolumeMediaCache[key] = (media, now);
+            return media;
+        }
+    }
+
+    internal static void ClearVolumeMediaCache()
+    {
+        lock (VolumeMediaCacheGate) VolumeMediaCache.Clear();
+    }
 }

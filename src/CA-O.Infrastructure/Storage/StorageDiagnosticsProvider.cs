@@ -33,7 +33,7 @@ public sealed class StorageDiagnosticsProvider
         try
         {
             if (drive.DriveType != DriveType.Fixed) return string.Empty;
-            return DiskMediaDetector.ResolveVolumeMedia(drive.Name[..2].ToUpperInvariant()) switch
+            return DiskMediaDetector.ResolveVolumeMediaCached(drive.Name[..2].ToUpperInvariant()) switch
             {
                 DiskMedia.Hdd => "HDD",
                 DiskMedia.Ssd => "SSD",

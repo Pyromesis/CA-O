@@ -26,6 +26,13 @@ public partial class App : Application
             logger.Info("Startup", $"[{BootWatch.ElapsedMilliseconds} ms] {stage}");
         }
         catch { }
+        try
+        {
+            var tracePath = Environment.GetEnvironmentVariable("CAO_STARTUP_LOG");
+            if (!string.IsNullOrWhiteSpace(tracePath))
+                File.AppendAllText(tracePath, $"[{BootWatch.ElapsedMilliseconds} ms] {stage}{Environment.NewLine}", Encoding.UTF8);
+        }
+        catch { }
     }
 
     public App()
@@ -45,6 +52,7 @@ public partial class App : Application
         try
         {
             AppHost.Initialize();
+        BootMark("DI inicializada");
         // Bandeja: hidrata prefs persistidas antes de crear la ventana.
         try
         {
@@ -55,28 +63,10 @@ public partial class App : Application
             uiState.CloseToTray = saved.Ui.CloseToTray;
         }
         catch (Exception ex) { WriteCrashLog(ex); /* degraded: defaults true, no bloquea arranque */ }
-        // Phase 1 startup: load persisted analysis centrally via AnalysisSessionService (§7)
-        try
-        {
-            var session = AppHost.Resolve<CAO.Infrastructure.Persistence.AnalysisSessionService>();
-            var persisted = session.LoadLatest();
-            if (persisted?.Context != null)
-            {
-                var uiState = AppHost.Resolve<CAO.UI.ViewModels.UiState>();
-                uiState.Context = persisted.Context;
-                uiState.Recommendations = persisted.Recommendations ?? Array.Empty<CAO.Shared.Recommendation>();
-                uiState.LastAnalysisUtc = persisted.TimestampUtc;
-                uiState.DisplaySnapshot = persisted.Display;
-                // freshness labels
-                var store = AppHost.Resolve<CAO.Infrastructure.Persistence.AnalysisStateStore>();
-                var fp = CAO.Infrastructure.Persistence.AnalysisStateStore.ComputeGamesFingerprint(persisted.Context.GamesDetected);
-                var (fresh, reason, age) = store.GetFreshness(persisted, persisted.Context, fp);
-                uiState.FreshnessLabel = store.GetFreshnessLabel(fresh, reason, age);
-                uiState.StaleReason = reason.ToString();
-                uiState.AnalysisAgeLabel = store.GetStatusLabel(persisted);
-            }
-        }
-        catch (Exception ex) { WriteCrashLog(ex); /* degraded: no previous analysis, don't block startup */ }
+        BootMark("Preferencias cargadas");
+        // La lectura fría de JSON y el mutex global no bloquean el primer frame.
+        var session = AppHost.Resolve<CAO.Infrastructure.Persistence.AnalysisSessionService>();
+        PersistedHydration = HydratePersistedAnalysisAsync(session);
         _window = new MainWindow();
         BootMark("MainWindow construida");
         _window.Activate();
@@ -85,7 +75,11 @@ public partial class App : Application
         // La bienvenida gana la carrera del UiDialogs gate solo porque el
         // aviso de análisis espera Task.Delay(600); si la pierde, el tri-estado
         // (null = nunca presentada) evita marcar tour_dismissed y reintenta.
-        if (_window is MainWindow main) _ = main.ShowWelcomeIfNeededAsync();
+        if (_window is MainWindow main)
+        {
+            main.RestoreFromTray();
+            _ = main.ShowWelcomeIfNeededAsync();
+        }
         BootMark("Ventana activada");
         }
         catch (Exception ex)
@@ -94,6 +88,33 @@ public partial class App : Application
             ShowFatalError(ex);
             throw;
         }
+    }
+
+    /// <summary>Hidratación única del análisis previo; MainWindow la espera antes de decidir un análisis nuevo.</summary>
+    internal static Task? PersistedHydration { get; private set; }
+
+    private static async Task HydratePersistedAnalysisAsync(CAO.Infrastructure.Persistence.AnalysisSessionService session)
+    {
+        try
+        {
+            var persisted = await Task.Run(() => session.LoadLatest());
+            if (persisted?.Context is not null)
+            {
+                var uiState = AppHost.Resolve<CAO.UI.ViewModels.UiState>();
+                uiState.Context = persisted.Context;
+                uiState.Recommendations = persisted.Recommendations ?? Array.Empty<CAO.Shared.Recommendation>();
+                uiState.LastAnalysisUtc = persisted.TimestampUtc;
+                uiState.DisplaySnapshot = persisted.Display;
+                var store = AppHost.Resolve<CAO.Infrastructure.Persistence.AnalysisStateStore>();
+                var fp = CAO.Infrastructure.Persistence.AnalysisStateStore.ComputeGamesFingerprint(persisted.Context.GamesDetected);
+                var (fresh, reason, age) = store.GetFreshness(persisted, persisted.Context, fp);
+                uiState.FreshnessLabel = store.GetFreshnessLabel(fresh, reason, age);
+                uiState.StaleReason = reason.ToString();
+                uiState.AnalysisAgeLabel = store.GetStatusLabel(persisted);
+            }
+        }
+        catch (Exception ex) { WriteCrashLog(ex); }
+        BootMark("Análisis previo cargado");
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]

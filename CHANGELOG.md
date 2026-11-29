@@ -2,6 +2,15 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [2.3.1] - 2026-11-29
+### Cambiado
+- **Arranque visible y más rápido.** La primera activación restaura siempre la ventana, incluso si Windows envía un `SC_MINIMIZE` inicial; la preferencia de minimizar a la bandeja solo actúa después.
+- **Menos bloqueo del primer frame.** La lectura fría del análisis previo y la consulta WMI del medio del disco se hacen fuera del hilo UI, con espera coordinada antes de decidir un análisis nuevo y caché compartida por volumen.
+- **Diagnóstico de arranque.** `CAO_STARTUP_LOG` permite registrar las etapas y sus tiempos sin cambiar el comportamiento de la app.
+### Probado
+- Arranque medido antes/después: activación **3,49 s → 2,35 s**; panel interactivo **4,67 s → 3,23 s**. Ventana en estado `Normal`, no minimizada.
+- Suite Release: **2711 passed, 0 failed, 0 skipped** (Core 1602, Security 275, Infrastructure 222, UI 535, Integration 60, Benchmark 17).
+
 ## [2.3.0] - 2026-11-28
 ### Añadido
 - **Limpieza ampliada con tres entradas acotadas:** informes Crashpad de Chrome/Edge, caché HTTP/Scratch de NuGet y descargas de Gradle. Nunca tocan perfiles, sesiones, paquetes globales ni proyectos.
