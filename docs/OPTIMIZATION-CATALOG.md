@@ -35,7 +35,7 @@ Nunca se deshabilita silenciosamente Secure Boot/TPM/VBS/HVCI/Defender/firewall.
 
 Los ajustes de overclock NO son entradas de `OptimizationCatalog` y no aparecen en la tabla de arriba: viven en su propio catalogo declarativo (`src/CA-O.Core/Overclock/Catalog/OverclockCatalog.cs`), con 11 knobs servidos por 4 backends (`src/CA-O.Infrastructure/Overclock/`):
 
-- `nvidia.gpu.powerLimit`, `nvidia.gpu.thermalLimit`, `nvidia.gpu.coreClockOffset`, `nvidia.gpu.memoryClockOffset`, `nvidia.gpu.fanTarget`, `nvidia.gpu.clockReadout` (NVAPI lectura + NVML escritura, evidencia Vendor)
+- `nvidia.gpu.powerLimit`, `nvidia.gpu.thermalLimit`, `nvidia.gpu.coreClockOffset`, `nvidia.gpu.memoryClockOffset`, `nvidia.gpu.fanTarget`, `nvidia.gpu.clockReadout` (NVML para lectura y escritura, evidencia Vendor; el ID histórico `nvidia-nvapi` solo se conserva para compatibilidad con checkpoints)
 - `cpu.policy.boostMode`, `cpu.policy.maxFrequencyPercent` (powercfg + XTU guiado, evidencia Official)
 - `memory.smbios.nominalSpeed`, `memory.smbios.configuredSpeed` (SMBIOS solo lectura, evidencia Official)
 - `amd.gpu.powerLimit` (ADLX, evidencia Vendor; verificado contra headers, pendiente de ejecucion en silicio AMD)
@@ -75,7 +75,6 @@ La columna `Batch` indica si la optimización entra en `CatalogProjections.Batch
 | clear-icon-thumbnail-cache | Performance | Tiny | Official | Low | Compatible | No | NotReversible | Sí |
 | configure-interrupt-moderation-for-low-latency | Network | WorkloadDependent | Vendor | Moderate | Conditional | Sí | — | Sí |
 | configure-storage-sense | Storage | Tiny | Official | Low | Compatible | Sí | — | Sí |
-| configure-storage-sense | Storage | Tiny | Official | Low | Compatible | Sí | — | Sí |
 | create-restore-point-before-optimization-batch | Storage | None | Official | Safe | Compatible | Sí | — | Sí |
 | defragment-hdd-only | Storage | Small | Official | Low | Compatible | No | NotReversible | Sí |
 | delay-safe-third-party-service-start | Performance | Small | Empirical | Low | Compatible | Sí | — | Sí |
@@ -112,7 +111,6 @@ La columna `Batch` indica si la optimización entra en `CatalogProjections.Batch
 | enable-global-timer-resolution | Gaming | Small | Empirical | Low | Conditional | Sí | RequiresReboot | Sí |
 | enable-game-mode | Gaming | WorkloadDependent | Official | Low | Compatible | Sí | — | Sí |
 | enable-gpu-scheduling | Gaming | WorkloadDependent | Vendor | Moderate | Conditional | Sí | RequiresReboot | Sí |
-| enable-rss | Network | Small | Vendor | Low | Conditional | Sí | — | Sí |
 | enable-rss | Network | Small | Vendor | Low | Conditional | Sí | — | Sí |
 | enable-vrr | Gaming | WorkloadDependent | Official | Low | Conditional | Sí | — | Sí |
 | enable-windowed-game-optimizations | Gaming | WorkloadDependent | Official | Low | Conditional | Sí | — | Sí |
@@ -153,7 +151,7 @@ La columna `Batch` indica si la optimización entra en `CatalogProjections.Batch
 | restore-windows-tcp-congestion-default | Network | Small | Official | Low | Compatible | Sí | OneShot | No |
 | resync-system-clock | Performance | Tiny | Official | Low | Compatible | No | NotReversible | No |
 | retrim-system-ssd | Storage | Small | Official | Low | Compatible | No | NotReversible | Sí |
-| set-boot-timeout | Performance | Tiny | Official | Low | Conditional | Sí | — | Sí |
+| set-boot-timeout | Performance | Tiny | Official | Moderate | Conditional | Limitada* | — | Sí |
 | set-games-high-performance-gpu | Gaming | WorkloadDependent | Official | Low | Conditional | Sí | — | Sí |
 | set-wireless-adapter-max-performance-ac | Performance | Small | Official | Low | Conditional | Sí | OneShot | Sí |
 | windows-component-store-cleanup | Storage | Small | Official | Moderate | Compatible | No | NotReversible | Sí |
@@ -266,7 +264,7 @@ Apagado completo (HiberbootEnabled=0); no duplica a disable-hibernate
 Prioridad MMCSS al juego
 
 ### set-boot-timeout
-Menú de arranque a 5 s, solo multiboot
+Menú de arranque a 5 s, solo multiboot. Riesgo `Moderate`. *La reversión es limitada: si el valor previo ya era 5 s no requiere cambios; para cualquier otro valor devuelve `revert-out-of-policy` y solicita restaurarlo manualmente con `bcdedit`, porque `CommandPolicy` solo autoriza fijar 5 s.
 
 ### enable-game-mode
 
@@ -366,7 +364,7 @@ Evita inicio automatico
 Limpia tokens GPU de CA-O sin tocar el resto
 
 ### enable-auto-hdr
-Visual, no FPS (Detect Unknown en build 26100+)
+Visual, no FPS. En build 26100+ detecta y verifica `AutoHDREnable` dentro de `DirectXUserGlobalSettings`; en builds anteriores usa `GameBar\AutoHdrToggleState`.
 
 ### ntfs-disable-last-access
 Sin last access NTFS (fsutil, acción única, requiere reinicio)

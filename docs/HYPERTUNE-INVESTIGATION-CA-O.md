@@ -1,9 +1,11 @@
 # Hypertune — Investigación verificada y mapa integral de CA-O
 
-**Documento de referencia** · Fecha: 2026-10-10 · **Revisión 3 — verificada y con las 9 decisiones cerradas** · Versión de CA-O documentada: **2.2.3** (commit `eb6c561`)
-**Propósito:** consolidar (a) la investigación sobre [hypertune.gg](https://hypertune.gg/), (b) el estado real del repositorio `CA-O` verificado fichero a fichero, y (c) el estado del arte técnico de qué es *realmente* posible hacer en modo usuario en Windows 11 en 2026 — como base para diseñar e implementar la sección **Overclock**.
+> **DOCUMENTO HISTÓRICO.** Instantánea de investigación y diseño fechada el **2026-10-10**, con baseline **CA-O 2.2.3** (commit `eb6c561`). Las cifras, rutas, estados pendientes y planes de las Partes 2 y 9 describen aquel momento, no la versión actual. No deben actualizarse como si fueran una referencia viva. Para el estado vigente, consulta [README.md](../README.md), [ARCHITECTURE.md](ARCHITECTURE.md) y [CHANGELOG.md](../CHANGELOG.md).
 
-> **Documento vivo, con el diseño cerrado.** La Revisión 2 corrigió los errores del borrador; la Revisión 3 cierra las decisiones (§0.5) y reduce el alcance a lo que el hardware disponible permite validar de verdad. Todo dato del repositorio de la Parte 2 lleva el comando que lo reproduce. Toda afirmación externa lleva fuente con fecha.
+**Documento de referencia histórica** · Fecha: 2026-10-10 · **Revisión 3 — verificada y con las 9 decisiones cerradas en esa fecha** · Versión de CA-O documentada: **2.2.3** (commit `eb6c561`)
+**Propósito:** conservar (a) la investigación sobre [hypertune.gg](https://hypertune.gg/), (b) el estado del repositorio `CA-O` verificado fichero a fichero en 2.2.3, y (c) el análisis técnico de qué era posible hacer en modo usuario en Windows 11 en aquella fecha — como base histórica del diseño de **Overclock**.
+
+> **Diseño cerrado en la baseline indicada.** La Revisión 2 corrigió los errores del borrador; la Revisión 3 cerró las decisiones (§0.5) y redujo el alcance a lo que el hardware disponible permitía validar. Todo dato del repositorio de la Parte 2 lleva el comando que lo reproducía. Toda afirmación externa lleva fuente con fecha.
 
 ---
 
@@ -1149,7 +1151,7 @@ CA-O tiene hoy una regla fuerte: **toda mutación cruza el pipe al servicio SYST
 
 > **Resuelve B8.** Toda mutación cruza el pipe, y el pipe tiene reglas duras.
 
-| Qué | Estado actual | Qué hace falta |
+| Qué | Estado en la baseline 2.2.3 | Qué hacía falta entonces |
 |---|---|---|
 | `PrivilegedOperationKind` | **18 miembros** (0..17), `Shared\IPC\IpcProtocol.cs:21` | Añadir los nuevos **al final** (el índice es el valor en el wire) |
 | `docs\IPC_PROTOCOL.md` | Dice «17 miembros», `operation: 0..16` | **Actualizar** (ya está desactualizado por `RecoverTransaction`) |
@@ -2050,9 +2052,9 @@ grep -n 'benchmark' src/CA-O.UI/Navigation/RouteTable.cs
 
 ---
 
-# PARTE 9 — ESTADO Y PRÓXIMOS PASOS
+# PARTE 9 — ESTADO A 2026-10-10 Y PLAN HISTÓRICO
 
-## 9.1 Estado actual
+## 9.1 Estado en la baseline 2.2.3
 
 | Ítem | Estado |
 |---|---|
@@ -2100,7 +2102,7 @@ grep -n 'benchmark' src/CA-O.UI/Navigation/RouteTable.cs
 | Saber qué estaba mal en el borrador | **Parte 0** (§0.2) |
 | Entender qué hace Hypertune y por qué es mejorable | Parte 1 (§1.1–§1.10) |
 | **Saber que Hypertune instala drivers kernel** | **§1.4** |
-| Saber qué tiene CA-O hoy, con cifras fiables | Parte 2 (§2.1–§2.17) |
+| Saber qué tenía CA-O el 2026-10-10, con cifras verificadas entonces | Parte 2 (§2.1–§2.17) |
 | **Saber qué contratos no se pueden romper** | **§2.15** |
 | Saber qué es realmente posible en modo usuario | **Parte 3** (§3.7 es la tabla resumen) |
 | Entender por qué el OC de CPU no va a existir | §3.3, §3.4, §4.1 |

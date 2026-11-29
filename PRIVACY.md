@@ -1,7 +1,7 @@
 # Política de privacidad — CA-O
 
 Titular: CA-NEXT-PROJECT · Contacto: ca.next.project@gmail.com
-Última actualización: 2026-11-28. Versión vigente para CA-O 2.3.0 y siguientes.
+Última actualización: 2026-11-29. Versión vigente para CA-O 2.3.1 y siguientes.
 
 ## Resumen
 
@@ -12,9 +12,13 @@ no usa cuentas, cookies, publicidad ni rastreadores. Sus datos de diagnóstico
 ## Datos que se quedan en su equipo
 
 - Snapshots del sistema, historial de cambios, benchmarks, ajustes y registros
-  de la aplicación, guardados localmente (carpetas de la aplicación y
-  `%ProgramData%\CA-O`). Usted puede borrarlos desinstalando o eliminando
-  esas carpetas.
+  de la aplicación, guardados localmente (carpetas de la aplicación,
+  `%ProgramData%\CA-O` y `%LOCALAPPDATA%\CA-O\logs`). Usted puede borrar
+  los datos locales eliminando esas carpetas; el alcance de la desinstalación
+  depende del instalador utilizado.
+- Si define `CAO_STARTUP_LOG` con una ruta de archivo, CA-O añade allí las
+  etapas del arranque y sus tiempos. Es un diagnóstico opcional y local, no
+  una variable booleana ni un envío de telemetría.
 - Ninguno de estos datos sale del equipo por iniciativa de CA-O.
 - Los informes JSON de Red gaming y CSV del inventario de drivers se crean solo
   cuando usted los exporta y se guardan donde usted elija (o en Documentos si
@@ -25,7 +29,7 @@ no usa cuentas, cookies, publicidad ni rastreadores. Sus datos de diagnóstico
 
 | Conexión | Cuándo | Qué se transmite |
 |---|---|---|
-| `api.github.com` + `github.com` (releases oficiales) | Al buscar actualizaciones o descargarlas | Petición de versión/disponibilidad y descarga del paquete elegido. Su IP será visible para GitHub/Microsoft como en cualquier visita web. |
+| `api.github.com` + `github.com` (releases oficiales) | Comprobación automática unos 20 s después de abrir; también al buscar o descargar una actualización | La comprobación solicita versión/disponibilidad; la descarga del paquete solo se produce al iniciar la instalación/actualización. Su IP será visible para GitHub/Microsoft como en cualquier visita web. |
 | `catalog.update.microsoft.com` | Solo si usted pide descargar un driver | Descarga del paquete oficial de Microsoft que usted eligió. |
 | `dynamodb.<región>.amazonaws.com` | Solo si usted pulsa «Medir regiones» | Conexiones TCP de latencia/jitter/pérdida a las regiones AWS elegidas; no se envían archivos ni datos personales. |
 | `1.1.1.1` y `speed.cloudflare.com` | Solo al confirmar la prueba de bufferbloat | Ping y tráfico de medición acotado (aprox. 40 MB entre descarga y subida); no se envían archivos ni datos personales. |

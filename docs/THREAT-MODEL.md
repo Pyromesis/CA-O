@@ -1,52 +1,65 @@
-# Threat Model — CA-O 2.0
+# Threat Model — CA-O 2.3.1
 
 ## Scope
-CA-O manipula Registry, Services, Power, Network y Boot (vía optimizaciones tipadas) desde un servicio SYSTEM. El modelo cubre canal IPC, ejecución y persistencia en `%ProgramData%\CA-O`.
+
+CA-O manipula Registry, Services, Power, Network y Boot mediante optimizaciones tipadas desde un servicio SYSTEM. El modelo cubre el canal IPC, la ejecución externa y la persistencia en `%ProgramData%\CA-O`. Overclock constituye una superficie separada: la UI elevada invoca backends NVML/ADLX y políticas de energía con snapshots, journal y checkpoints propios, sin pasar por las operaciones IPC del catálogo.
 
 ## Trust Boundaries
-1. **UI (Interactive, High IL, elevada por manifiesto `requireAdministrator`) → Service (SYSTEM, High IL)** vía Named Pipe `CA-O.Privileged.v1`.
-2. **Service → Windows** (Registry API, SCM, powercfg, netsh, bcdedit tipado).
-3. **Service → Filesystem** (`%ProgramData%\CA-O\{history.jsonl,snapshots/*,benchmarks}`).
+
+1. **UI (Interactive, High IL, elevada por manifiesto `requireAdministrator`) → Service (SYSTEM, High IL)** vía Named Pipe `CA-O.Privileged.v1` para las optimizaciones transaccionales del catálogo.
+2. **Service → Windows** (Registry API, SCM y comandos permitidos por `CommandPolicy`).
+3. **Service/UI → Filesystem** (`%ProgramData%\CA-O\{history.jsonl,snapshots/*,transactions/*,benchmarks,overclock/*}`).
+4. **UI elevada → DLL del fabricante/driver** para Overclock (NVML/ADLX y política de energía), con validación de rangos, mecanismo y compatibilidad anti-cheat.
 
 ## Actors
+
 | Actor | Capacidad |
 |---|---|
-| Standard User | Lanza UI, conecta pipe, no puede elevar |
-| Administrator (filtrado sin elevación) | Conecta pero token sin elevación → denegado CAO-SEC-003 |
-| Administrator elevado | Único autorizado CAO-SEC-001 |
-| Malicious Local User / Compromised Process en misma sesión | Intenta replay, payload malformado, flooding, command injection |
+| Standard User | Puede intentar lanzar la UI y conectar al pipe, pero no obtiene autorización privilegiada sin credenciales/elevación de administrador |
+| Administrator (filtrado sin elevación) | Conecta pero token sin elevación → denegado `CAO-SEC-003` |
+| Administrator elevado | Autorizado para las operaciones tipadas (`CAO-SEC-001`) |
+| Malicious Local User / Compromised Process en misma sesión | Intenta replay, payload malformado, flooding o command injection |
 | Tampered Client / Tampered Data | Binario modificado, snapshots/history corruptos |
-| Broken Service / Corrupted Snapshot | Crash mid-transaction, disk full, ACL dañada |
+| Broken Service / Corrupted Snapshot | Crash mid-transaction, disco lleno, ACL dañada |
 
 ## Assets
-- Privilegios SYSTEM, Registry `HKLM\*`, Services, Boot BCD, `history.jsonl` (auditoría), `snapshots/{txid}/` (rollback), `benchmarks/`, datos de máquina (fingerprint sin PII).
+
+- Privilegios SYSTEM, Registry `HKLM\*`, Services, Boot BCD.
+- `history.jsonl`, `snapshots/{txid}/`, `transactions/{txid}.jsonl`, benchmarks y checkpoints de Overclock.
+- Datos de máquina (fingerprint sin PII) y claves públicas de confianza de releases.
 
 ## Threats & Mitigations (STRIDE)
+
 | Threat | Surface | Mitigación | Test |
 |---|---|---|---|
-| **Privilege escalation** vía pipe | Named Pipe ACL + impersonation | ACL: SYSTEM Full, Administrators RW, Interactive RW (connect≠authorize); `GetCallerIdentity` + `AdministratorsOnlyAuthorizer` verifica SID+grupo+ elevación; `IpcRequestValidator` versión exacta, `RequestId` GUID, `Nonce` 16..128 sin control chars, `CreatedAtUtc` ≤30s, `OptimizationId` regex `^[a-z0-9-]{1,80}$`; errores `CAO-IPC-001..005`, `CAO-SEC-003..005`. | `PrivilegedIpcSecurityTests`, `WindowsCallerInspectorTests`, `ReplayCacheTests` |
-| **Replay** | Nonce/RequestId reuse | `ReplayCache` single-use por vida de servicio, `MaxAge 30s` (`IpcProtocol:17`). | `ReplayCacheTests` |
-| **Spoofing / Token confusion** | Session/IL | `WindowsCallerInspector` extrae SID real, nombre, `IsAdminGroup`, `IsElevated`, `SessionId` del token impersonado (P1-8). | `WindowsCallerInspectorTests` |
-| **Tampering** snapshots/history | Filesystem | Snapshots: `snapshot.json` SHA-256 en `integrity.json`, directorios inmutables `{txid}/`, validación post-escritura `SnapshotStateEquals`; History: hash chain `prevHash→hash` por línea JSONL, `GenesisHash`, detección corrupción/truncamiento. Rutas `CaOPaths:5` bajo `%ProgramData%\CA-O` endurecidas vía `harden-data-acls.ps1:14` (`icacls /inheritance:r`, SYSTEM F, Administrators M, Users RX). | `HistoryAndSnapshotPersistenceTests`, `HistoryHashChainTests`, `TransactionJournalRecoveryTests` |
-| **Command injection / PATH hijacking** | `IPrivilegedCommandExecutor` | `ElevatedCommandCatalog` allowlist (powercfg/netsh exact tokens), `CommandPolicy.Resolve` rutas absolutas `%SystemRoot%\System32\*`, sin shell, sin `PATH` lookup; `bcdedit` no pasa por runner genérico; `SystemCommandGateway` valida timeout/auditoría. | `ElevatedCommandCatalogTests` |
-| **DoS: oversized/malformed/flood** | Pipe | Límites `MaxRequestBytes 64KB` / `MaxResponseBytes 256KB` (`IpcProtocol:11`), timeout por conexión 15s (`PrivilegedPipeService:27`), `JsonSerializer` con `PropertyNamingPolicy camelCase` y `CAO-IPC-002` malformed; `Task` aislado por conexión. | `PrivilegedIpcSecurityTests` (oversized, malformed, flood) |
-| **Rollback manipulation** | Snapshot colisión | Identidad primaria `TransactionId` GUID, nunca `OptimizationId`; `TX-A` y `TX-B` para misma optimization generan dirs distintos; `RollbackVerified` solo si `SnapshotComparison.ExactMatch`. | `RegistryExactRoundTripTests`, `OptimizationTransactionTests` |
-| **Downgrade / Protocol confusion** | Version | `ProtocolVersion` 2 exacto, `AppVersion.Semantic` (`2.3.1`) en manifest, UI y Service rechazan mismatch `CAO-IPC-001`; `ApplicationVersion`/`SchemaVersion`/`CatalogVersion` futuros a extender. | `IpcRequestValidator` + `CAO.Integration.Tests/DocumentationCodeConsistencyTests` |
-| **Audit tampering** | `history.jsonl` | Hash chain + `RequestId`/`CallerSid`/`TimestampUtc` por entrada; corrupción → warning explícito, no `PASS`. | `HistoryHashChainTests` |
-| **Cancellation leaving half-state** | Apply atomicity | `CancellationToken.None` durante `APPLY`/`VERIFY`, checkpoints solo antes de snapshot; `CancellationDeferred` reportado. | `CancellationSafetyTests` |
-| **Update substitution / malicious release** | GitHub Release assets | Manifiesto `*.manifest.json` firmado (RSA-3072, PKCS#1/SHA-256) + `*.manifest.sig`; ancla pública autofirmada en `CAO.Shared.Updates.ReleaseTrust`. Updater y `CA-O.Setup` verifican firma → asset/versión → tamaño → SHA-256 y fallan cerrados. El sidecar `.sha256` suelto ya no autoriza una instalación. | `ReleaseVerificationTests`, `scripts/verify-release.ps1` |
+| **Privilege escalation** vía pipe | Named Pipe ACL + impersonation | ACL: SYSTEM Full, Administrators RW, Interactive RW (conectar ≠ autorizar); `GetCallerIdentity` + `AdministratorsOnlyAuthorizer` verifica SID, grupo y elevación; `IpcRequestValidator` exige protocolo 2, RequestId GUID, nonce de 16–128 caracteres sin controles, frescura de 30 s con hasta 1 minuto de adelanto, operación/payload exactos y validaciones específicas por tipo. `OptimizationId` usa `^[a-z0-9-]{1,80}$` solo en los cinco payloads de optimización. | `PrivilegedIpcSecurityTests`, `WindowsCallerInspectorTests`, `IpcPingTests` |
+| **Replay** | Reutilización de Nonce/RequestId | `ReplayCache` single-use con TTL predeterminado de **15 minutos**, capacidad acotada y expulsión de entradas antiguas. La frescura de la petición es independiente: 30 s. | `ReplayCacheTests` |
+| **Spoofing / Token confusion** | Session/IL | `WindowsCallerInspector` extrae SID real, nombre, `IsAdminGroup`, `IsElevated` y `SessionId` del token del cliente. El SID se propaga además por `CallerContext` para resolver HKCU/rutas sin depender de suplantación tras un `await`. | `WindowsCallerInspectorTests` |
+| **Tampering** snapshots/history | Filesystem | Snapshots: `snapshot.json` con SHA-256 en `integrity.json`, directorios por `{txid}`, validación post-escritura `SnapshotStateEquals`. History: hash chain `prevHash→hash` por línea JSONL y detección de corrupción/truncamiento. Raíz centralizada en `CaOPaths`; `scripts/harden-data-acls.ps1` configura herencia deshabilitada, SYSTEM F, Administrators M y Users RX. | `HistoryAndSnapshotPersistenceTests`, `HistoryHashChainTests`, `TransactionJournalRecoveryTests` |
+| **Command injection / PATH hijacking** | `IPrivilegedCommandExecutor` | `CommandPolicy.Resolve` es la autoridad actual: 68 claves, rutas absolutas `%SystemRoot%\System32\*`, argumentos validados por clave, validadores específicos para IDs PnP y `ArgumentList` sin shell ni resolución por PATH. Las escrituras BCD permitidas usan claves `BcdEdit*` por este mismo gateway. `ElevatedCommandCatalog` está obsoleto y no es la autoridad general. | `CommandPolicyTests`, `SystemPolicyTests`, `PnpUtilPolicyTests` |
+| **DoS: oversized/malformed/flood** | Pipe | Límites `MaxRequestBytes 64KB` / `MaxResponseBytes 256KB`, timeout de lectura por conexión, throttle por SID, JSON estricto y despacho concurrente acotado. | `PrivilegedIpcSecurityTests` (oversized, malformed, flood) |
+| **Rollback manipulation** | Colisión de snapshots | Identidad primaria `TransactionId` GUID, nunca `OptimizationId`; `RollbackVerified` solo con `SnapshotComparison.ExactMatch`. | `RegistryExactRoundTripTests`, `OptimizationTransactionTests` |
+| **Downgrade / Protocol confusion** | Protocolo | Solo se rechaza una incompatibilidad de `ProtocolVersion` con `CAO-IPC-001`; el envelope no transporta `AppVersion`. Ping/GetServiceStatus expone la versión del servicio y Ajustes la marca como desactualizada cuando difiere de la UI. | `IpcRequestValidator`, `ServiceVersionProbe` |
+| **Audit tampering** | `history.jsonl` / journal | History conserva hash chain, `TimestampUtc` y `User` (nombre/SID cuando está disponible); no define campos `RequestId` ni `CallerSid`. El journal guarda `RequestedBySid`/`RequestedByName`. La corrupción genera un aviso, nunca un `PASS`. | `HistoryHashChainTests`, `TransactionJournalRecoveryTests` |
+| **Cancellation leaving half-state** | Atomicidad de Apply | Hay checkpoint después de SNAPSHOT y antes de APPLY; durante APPLY/VERIFY se usa `CancellationToken.None` y una cancelación pendiente se marca `CancellationDeferred`. | `CancellationSafetyTests` |
+| **Update substitution / malicious release** | GitHub Release assets | El **ZIP completo estable** publica `*.manifest.json` + `*.manifest.sig` (RSA-3072, PKCS#1/SHA-256). Updater y `CA-O.Setup` verifican firma contra las anclas `primary` y `recovery`, después asset/versión/tamaño/SHA-256, y fallan cerrados. El sidecar `.sha256` aislado no autoriza instalación. | `ReleaseVerificationTests`, `scripts/verify-release.ps1` |
+| **Overclock backend abuse** | UI elevada → NVML/ADLX/política | Catálogo de knobs y rangos, snapshots y read-back, journal/checkpoints, puertas de mecanismo y anti-cheat. No hay API para ejecutar comandos arbitrarios ni se instala un driver kernel propio. | Suites `Overclock*Tests`, `GameOverclockPolicyTests` |
 
 ## Residual Risks & Acceptance
-- **ETW attribution por driver**: muestreo %DPC/`%Interrupt` por contadores, no por traza kernel — documentado como limitación, no se presenta como `Confirmed root cause` sino `Observed contributor` (Fase 40).
+
+- **ETW attribution por driver**: muestreo `%DPC`/`%Interrupt` por contadores, no por traza kernel; se presenta como contribuyente observado, no como causa raíz confirmada.
 - **WPR ETW collector**: requiere trazas kernel futuras; no se finge precisión.
-- **Compromiso de una clave de firma de releases**: si un `.pfx` se filtra, un atacante puede firmar manifiestos que CA-O aceptaría. Mitigación en capas: PFX siempre protegido con contraseña, ACL de directorio y fichero restringida al usuario, contraseña en gestor/medio separado y dos raíces (`Primary` para el día a día, `Recovery` offline). Si `Primary` se compromete, `Recovery` permite publicar una transición que retire el ancla comprometida; las versiones ya instaladas seguirán aceptando `Primary` hasta actualizar, así que la recuperación no revoca retroactivamente ni gana una carrera de versiones. Riesgo aceptado y documentado.
-- **Releases anteriores al manifiesto firmado**: no se auto-instalan con el updater nuevo; se descargan a mano desde GitHub. Es el precio de no aceptar paquetes sin procedencia verificable.
-- **Authenticode ausente / SmartScreen**: la firma de release de CA-O no es una firma de editor de Windows. Sin certificado comercial, SmartScreen puede seguir avisando aunque el paquete esté verificado por CA-O. Son mecanismos distintos y no se presenta uno como sustituto del otro.
-- **DLL search order / Binary replacement**: mitigado por ruta absoluta y servicio `Demand start`; en release la procedencia del paquete está firmada. En builds de desarrollo (`-SkipSigning`) no hay firma y el paquete no debe publicarse.
+- **Compromiso de una clave de firma de releases**: si un `.pfx` se filtra, un atacante puede firmar manifiestos que CA-O aceptaría. Mitigación: PFX con contraseña, ACL restringida, contraseña separada y dos raíces (`Primary` diaria, `Recovery` offline). Las versiones instaladas seguirán aceptando `Primary` hasta actualizar; la recuperación no revoca retroactivamente ni gana una carrera de versiones.
+- **Releases anteriores al manifiesto firmado**: no se auto-instala con el updater nuevo; requieren descarga manual. Es el precio de no aceptar paquetes sin procedencia verificable.
+- **Authenticode ausente / SmartScreen**: la firma RSA del manifiesto no es una firma de editor de Windows. En 2.3.1 los ejecutables distribuidos pueden mostrar SmartScreen; los mecanismos no se presentan como sustitutos.
+- **DLL search order / Binary replacement**: los comandos usan rutas absolutas y los paquetes firmados verifican procedencia. Los servicios se configuran como `delayed-auto`. Builds con `package.ps1 -SkipSigning` no son publicables.
+- **Discrepancia `RecoverTransaction` en 2.3.1**: la operación está declarada, pero el validador genérico la rechaza antes del dispatch. No se considera un canal de recuperación IPC verificado; la limitación queda explícita en [IPC_PROTOCOL.md](IPC_PROTOCOL.md) y [TRANSACTIONS.md](TRANSACTIONS.md).
 
 ## Verification
-- `scripts/verify.ps1` gates build+test+contracts; `dotnet audit` 0 vulnerables; `CodeQL` en CI; `Dependabot` semanal (revisión disciplinada, no auto-merge ciego per Fase 64).
-- Instalador verifica `sc qc`/`qfailure` recovery `restart/5000/restart/10000/reboot/60000`.
+
+- `scripts/verify.ps1` ejecuta 12 gates de build, pruebas, contratos, empaquetado, hashes, SBOM, versión, servicio y seguridad; CI añade NuGet audit, CodeQL y dependency review.
+- Los instaladores configuran el servicio `CAO.Privileged` como `delayed-auto` y recovery `restart/5000/restart/10000/reboot/60000` con reset 86400. El script manual comprueba el arranque y el reset; no todos los instaladores verifican íntegramente cada valor tras configurarlo.
 
 ## Response
-Reporte privado al mantenedor con repro + versión; no incluir `history.jsonl` con PII (no hay). Ver `SECURITY.md:55`.
+
+Reporte privado al mantenedor con reproducción y versión; revisar antes los logs para no adjuntar datos personales. Véase la sección «Reporte de vulnerabilidades» de [SECURITY.md](SECURITY.md).

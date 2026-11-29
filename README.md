@@ -41,7 +41,7 @@
 
 ## Qué es CA-O
 
-Una aplicación **100 % nativa** para Windows, escrita en **.NET 10 + WinUI 3**. No es una lista de tweaks: **mide** hardware, térmicas, red, almacenamiento, drivers y postura de seguridad **antes** de recomendar. Cada cambio se ejecuta en una transacción con **snapshot previo, verificación y rollback automático**.
+Una aplicación **100 % nativa** para Windows, escrita en **.NET 10 + WinUI 3**. No es una lista de tweaks: **mide** hardware, térmicas, red, almacenamiento, drivers y postura de seguridad **antes** de recomendar. Las optimizaciones del catálogo se ejecutan con **snapshot previo y verificación**; las reversibles añaden rollback verificado y las irreversibles se marcan explícitamente. Overclock usa sus propios backends, journal y checkpoints.
 
 | | | | |
 |:---:|:---:|:---:|:---:|
@@ -92,9 +92,23 @@ flowchart LR
     E --> DATA
 ```
 
-- La UI **siempre eleva** (`requireAdministrator`), pero **toda escritura cruza el pipe** hacia el servicio `SYSTEM`: privilegio mínimo y auditado.
-- Sin servicio, la app funciona en **modo solo lectura**: diagnóstico y benchmark sí; optimizar no.
-- El servicio arranca como `delayed-auto`; si la app lo encuentra detenido, intenta levantarlo y, si no existe, se reinstala desde **Ajustes → Instalar ahora**.
+- La UI **siempre eleva** (`requireAdministrator`). Las escrituras de las **optimizaciones del catálogo** cruzan el pipe hacia `SYSTEM`; Overclock usa backends directos NVML/ADLX y políticas de energía con snapshots, journal, checkpoints y puertas anti-cheat propias.
+- Sin servicio se conservan diagnóstico, benchmark y las rutas de Overclock soportadas por el hardware; las optimizaciones transaccionales que dependen del servicio quedan en **modo solo lectura**.
+- El servicio se configura como `delayed-auto`. Al abrir, la app solo comprueba su estado mediante Ping; el arranque o la reparación se realiza desde **Ajustes → Servicio privilegiado**, o manualmente con `sc.exe start CAO.Privileged`.
+
+### Arranque visible y más fluido (2.3.1)
+
+- Tras la primera activación se restaura siempre la ventana; un `SC_MINIMIZE` inicial no puede dejarla minimizada. La preferencia de minimizar a la bandeja solo actúa después.
+- El análisis previo se hidrata en segundo plano y se espera esa misma tarea antes de lanzar otro análisis, sin bloquear el primer frame ni duplicar trabajo.
+- La consulta WMI del disco sale del hilo UI y usa una caché por volumen de 10 minutos; las respuestas tardías se descartan al cambiar de página.
+- `CAO_STARTUP_LOG` acepta una **ruta de archivo** para registrar etapas y tiempos locales de arranque.
+
+| Etapa medida en la misma máquina | 2.3.0 | 2.3.1 |
+|---|---:|---:|
+| Ventana activada | 3,49 s | 1,68–2,35 s |
+| Panel interactivo | 4,67 s | 2,27–3,23 s |
+
+La ventana quedó en estado `Normal`. Son mediciones locales de arranque, no una promesa universal de rendimiento.
 
 ### Una optimización, paso a paso
 
@@ -121,9 +135,9 @@ sequenceDiagram
     end
 ```
 
-- Un lote aplica **secuencialmente** y se detiene en el primer fallo, revirtiendo lo ya aplicado cuando el riesgo es `Safe`/`Low`.
-- La cancelación solo es posible **antes** de `SNAPSHOT`/`APPLY`; durante `APPLY` la operación es atómica.
-- `VerifyAsync` distingue `Passed`, `Failed`, `Unknown` y `NotApplicable`. **`Unknown` nunca se considera éxito**.
+- **Aplicar recomendados** procesa todos los IDs en orden, aísla cada fallo y continúa; no revierte los éxitos anteriores. La primitiva `MultiOptimizationTransaction`, cuando se usa, sí se detiene en el primer fallo y revierte los commits `Safe`/`Low` anteriores.
+- Hay un checkpoint de cancelación después de `SNAPSHOT` y antes de `APPLY`; durante `APPLY`/`VERIFY` se evita cancelar a medias.
+- `VerifyAsync` distingue `Passed`, `Failed`, `Unknown` y `NotApplicable`. **`Unknown` nunca equivale a `Passed`**: en reversibles provoca rollback; en irreversibles ya aplicadas puede cerrar con advertencia de verificación no concluyente.
 
 ---
 
@@ -136,18 +150,18 @@ flowchart TB
     U(["Usuario"]) -->|"UAC"| UI["CA-O.UI<br/>requireAdministrator"]
     UI -->|"IpcRequest v2<br/>GUID + nonce + 30 s"| PIPE["Named Pipe<br/>ACL restrictiva"]
     PIPE --> SVC["CA-O.Privileged<br/>LocalSystem"]
-    SVC -->|"17 operaciones tipadas"| WIN["Windows"]
-    UI -.->|"servicio ausente"| RO["Modo solo lectura"]
+    SVC -->|"18 operaciones tipadas declaradas"| WIN["Windows"]
+    UI -.->|"servicio ausente"| RO["Catálogo: solo lectura<br/>Overclock soportado disponible"]
     SVC -.->|"nunca"| NO["Shell · HTTP · comandos libres"]
 ```
 
 | Superficie | Control |
 |---|---|
 | **Canal** | Named Pipe con ACL (`SYSTEM`, `Administrators`, `Interactive`), identidad del cliente por `RunAsClient()` y `SessionId` |
-| **Petición** | Protocolo v2, `RequestId` GUID, nonce de 16–128 caracteres, frescura de ±30 s y tamaño máximo de 64 KB |
-| **Replay** | `ReplayCache` de un solo uso con TTL de 30 s y aceptación atómica |
-| **Operaciones** | Allowlist de **17 operaciones tipadas**. No existe «ejecutar comando» |
-| **Ejecución** | `CommandPolicy` con rutas absolutas de `%SystemRoot%\System32`, 58 claves y cero metacaracteres; sin PowerShell en el path de ejecución |
+| **Petición** | Protocolo v2, `RequestId` GUID, nonce de 16–128 caracteres, antigüedad máxima de 30 s, adelanto máximo de 1 minuto y tamaño máximo de 64 KB |
+| **Replay** | `ReplayCache` de un solo uso con TTL de 15 minutos y aceptación atómica; la frescura de la petición es de 30 s |
+| **Operaciones** | Allowlist de **18 operaciones tipadas declaradas**. No existe «ejecutar comando». La limitación de `RecoverTransaction` en 2.3.1 está documentada en el protocolo |
+| **Ejecución** | `CommandPolicy` con rutas absolutas de `%SystemRoot%\System32`, 68 claves y argumentos validados por clave; sin shell, PATH lookup, chaining ni redirección |
 | **Integridad** | Snapshots con SHA-256, journal por `txid` e historial encadenado por hash |
 
 > `disable-vbs` y los ajustes sensibles se **bloquean** (`CAO-GAME-001`) si se detecta Vanguard, EAC o BattlEye. `ExpertMode` no salta ese bloqueo.
@@ -244,6 +258,8 @@ Detalle completo en [SECURITY.md](docs/SECURITY.md) y [THREAT-MODEL.md](docs/THR
 | **Balanced** | `Recommended` + `Optional` seguros | No |
 | **Gaming** | FPS y latencia, respetando anti-cheat | No |
 | **Competitive** | Máximo gaming; permite ajustes `Low` de energía/red | No |
+| **Productivity** | Equilibrio para trabajo y aplicaciones de escritorio | No |
+| **PowerSaver** | Reduce consumo dentro de las reglas del perfil | No |
 | **Privacy** | Privacidad y arranque | No |
 | **Security** | Solo hardening reversible | No |
 | **Maintenance** | Almacenamiento, sistema y reboot | No |
@@ -264,7 +280,7 @@ Ningún perfil es una lista fija: se calculan contra el `SystemContext` real. `E
 | **Datos** | WMI, Registry API, SCM, `powercfg`, `netsh`, BCD y `fsutil` |
 | **Servicio** | `CA-O.Privileged` como `BackgroundService` en `LocalSystem` |
 | **Pruebas** | xUnit **2.9.2** · 2.711 tests en 6 suites |
-| **CI** | CodeQL + `dotnet audit` + Dependabot + SBOM CycloneDX |
+| **CI / release** | CodeQL + `dotnet audit` + Dependabot + dependency review; SBOM CycloneDX generado por los scripts de release |
 
 Los artefactos de release son **self-contained**: no requieren runtime instalado.
 
@@ -274,9 +290,10 @@ Los artefactos de release son **self-contained**: no requieren runtime instalado
 
 | | |
 |---|---|
-| **SO** | Windows 10 1809 (17763) o superior, **x64**. Probado en Windows 11 22H2+ |
+| **SO (app/Setup GUI)** | Windows 10 1809 (17763) o superior, **x64**. Probado en Windows 11 22H2+ |
+| **SO (Inno clásico)** | Windows 11 (build 22000) o superior, x64, por `MinVersion=10.0.22000` |
 | **Permisos** | Cuenta de administrador con UAC. El servicio corre como `LocalSystem` |
-| **Hardware** | 4 GB de RAM, 700 MB de disco y resolución mínima de 1280×720 |
+| **Hardware** | 4 GB de RAM, 700 MB para los archivos instalados más espacio temporal para descargar/actualizar y 1280×720 |
 | **Desarrollo** | .NET SDK 10.0.400 + Windows 10 SDK 10.0.19041 + VS 2022 17.8 o `dotnet` CLI |
 
 ---
@@ -285,14 +302,19 @@ Los artefactos de release son **self-contained**: no requieren runtime instalado
 
 ## Instalación
 
-| Opción | Archivo | Qué hace |
+| Opción | Archivo | Qué contiene / requiere |
 |---|---|---|
-| **A · Recomendada** | [CA-O.Setup.exe](https://github.com/Pyromesis/CA-O/releases/latest/download/CA-O.Setup.exe) | Un solo exe: descarga el paquete y abre el instalador gráfico |
-| **B · Offline** | [CA-O-Setup-GUI-x64.zip](https://github.com/Pyromesis/CA-O/releases/latest/download/CA-O-Setup-GUI-x64.zip) | Paquete completo (88 MB). Verifica el hash con `SHA256SUMS.txt` |
-| **C · Clásica** | [CA-O-Instalador.exe](https://github.com/Pyromesis/CA-O/releases/latest/download/CA-O-Instalador.exe) | Instalador Inno Setup con app, servicio y atajos |
-| **D · Portable** | `ui/CA-O.UI.exe` | Sin servicio: diagnóstico y benchmark, **modo solo lectura** |
+| **A · Recomendada** | [CA-O.Setup.exe](https://github.com/Pyromesis/CA-O/releases/latest/download/CA-O.Setup.exe) | Descarga el ZIP completo, verifica su manifiesto firmado y abre el instalador gráfico. Requiere red |
+| **B · Offline completo** | [CA-O-2.3.1-win-x64.zip](https://github.com/Pyromesis/CA-O/releases/download/v2.3.1/CA-O-2.3.1-win-x64.zip) | Aplicación, servicio, desinstalador e instalador GUI (**595,1 MiB**). La release lo acompaña de `.sha256` y manifiesto `.json` + `.sig` como assets separados |
+| **C · Instalador GUI** | [CA-O-Setup-GUI-x64.zip](https://github.com/Pyromesis/CA-O/releases/latest/download/CA-O-Setup-GUI-x64.zip) | Solo el instalador gráfico (**88,5 MiB**). **No es offline por sí solo**: descarga el payload si no lo encuentra junto al paquete |
+| **D · Clásica (Windows 11)** | [CA-O-Instalador.exe](https://github.com/Pyromesis/CA-O/releases/latest/download/CA-O-Instalador.exe) | Inno Setup con app, servicio y atajos (**132,1 MiB**) |
+| **E · Portable** | `ui/CA-O.UI.exe` del ZIP completo | Sin instalar el servicio: diagnóstico, benchmark y Overclock soportado; catálogo transaccional en modo solo lectura |
 
-El instalador pide UAC, copia la app a `C:\Program Files\CA-O`, registra el servicio con recuperación automática y crea los atajos. Log: `%TEMP%\CA-O-Setup-Gui.log`.
+Para una **instalación offline con B**, descomprime el ZIP conservando su estructura y ejecuta como administrador `gui-installer\CA-O.InstallerGui.exe`. El instalador localiza `ui`, `service` y `uninstall` en las carpetas hermanas; no las separes. Comprueba antes el `.sha256`; el manifiesto `.sig` es la verificación de procedencia que aplican el updater y `CA-O.Setup` al descargar.
+
+Las opciones de instalación piden UAC, copian la app a `C:\Program Files\CA-O`, configuran el servicio `delayed-auto` con recuperación y crean los atajos. Log del instalador GUI: `%TEMP%\CA-O-Setup-Gui.log`.
+
+La firma RSA del manifiesto cubre el **ZIP completo**, no convierte los ejecutables en firmas Authenticode. En 2.3.1 los instaladores no tienen firma Authenticode comercial y SmartScreen puede mostrar un aviso.
 
 <details>
 <summary><b>Instalación manual del servicio</b></summary>
@@ -302,14 +324,14 @@ El instalador pide UAC, copia la app a `C:\Program Files\CA-O`, registra el serv
 powershell -ExecutionPolicy Bypass -File scripts/install-privileged-service.ps1
 sc.exe start CAO.Privileged
 sc.exe query CAO.Privileged    # STATE: 4 RUNNING
-sc.exe qc CAO.Privileged       # START_TYPE: DEMAND_START
+sc.exe qc CAO.Privileged       # START_TYPE: AUTO_START (DELAYED)
 ```
 
 También puedes usar **Ajustes → Servicio privilegiado → Instalar ahora**: repara el servicio sin necesidad del repositorio.
 
 </details>
 
-**Desinstalación:** `C:\Program Files\CA-O\uninstall\CA-O.Uninstaller.exe` (elevado) o Panel de control → Programas y características → CA-O. Detiene y elimina el servicio, los atajos y la entrada ARP.
+**Desinstalación:** con Setup/Installer GUI (opciones A–C), usa `C:\Program Files\CA-O\uninstall\CA-O.Uninstaller.exe` elevado o **Programas y características → CA-O**. Con Inno clásico (D), usa su desinstalador desde Programas y características: esa opción no copia `uninstall\CA-O.Uninstaller.exe`. La desinstalación detiene/elimina el servicio y retira atajos y entrada ARP; los datos locales conservados dependen del flujo.
 
 ---
 
@@ -322,15 +344,18 @@ dotnet restore CA-O.sln
 dotnet build CA-O.sln -c Debug
 dotnet run --project src/CA-O.UI --configuration Debug
 
-powershell -ExecutionPolicy Bypass -File scripts/verify.ps1        # 5 gates
-powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1 # release + SBOM
-powershell -ExecutionPolicy Bypass -File scripts/package.ps1       # ZIP + SHA-256
+powershell -ExecutionPolicy Bypass -File scripts/verify.ps1         # 12 gates
+powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1  # release + SBOM
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1        # ZIP + SHA-256 + manifiesto firmado
+powershell -ExecutionPolicy Bypass -File scripts/build-inno.ps1     # Inno clásico + SHA-256
+powershell -ExecutionPolicy Bypass -File scripts/verify-release.ps1 # hashes + firma del manifiesto
 ```
 
-- **Firma de releases (obligatoria):** el ZIP estable se publica con `*.manifest.json` y `*.manifest.sig` (RSA-3072, PKCS#1/SHA-256). El updater y `CA-O.Setup` verifican la firma contra las dos anclas públicas clavadas en `CAO.Shared.Updates.ReleaseTrust` (`primary` y `recovery`) y fallan cerrados si falta, no valida o el asset/tamaño/SHA-256 no coincide. No hace falta certificado comercial: la clave privada vive fuera del repo, siempre protegida con contraseña, y la `recovery` debe guardarse offline. Se genera con `scripts/generate-release-key.ps1`; `package.ps1` firma y `verify-release.ps1` comprueba antes de publicar.
-- **Firma Authenticode (opcional y distinta):** define `CAO_SIGN_THUMBPRINT`; `scripts/sign.ps1` firma `ui/*.exe` y `service/*.exe` con timestamp. Es la firma de editor que Windows/SmartScreen evalúan, no la base de confianza del updater. Sin certificado comercial puede seguir habiendo aviso de SmartScreen aunque el paquete esté verificado por CA-O.
-- **Versionado:** una sola fuente en `Version.props`; el bump se propaga a todos los `csproj` y a `AppVersion`.
-- **Empaquetado:** `artifacts/release/` (ui, service, gui-installer, uninstall, setup) + `SHA256SUMS.txt` + `bom.json`; el ZIP distribuible añade `.sha256` y el manifiesto firmado.
+- **Firma de releases (obligatoria para actualizar):** el **ZIP completo estable** se publica con `*.manifest.json` y `*.manifest.sig` (RSA-3072, PKCS#1/SHA-256). El updater y `CA-O.Setup` verifican la firma contra las anclas `primary` y `recovery` de `ReleaseTrust` y fallan cerrados si falta, no valida o el asset/versión/tamaño/SHA-256 no coincide. La clave privada vive fuera del repo, protegida con contraseña; `recovery` debe guardarse offline. `package.ps1` firma y `verify-release.ps1` comprueba antes de publicar.
+- **Firma Authenticode (opcional y distinta):** `CAO_SIGN_THUMBPRINT` habilita `scripts/sign.ps1` para los ejecutables con timestamp. Es la firma de editor que Windows/SmartScreen evalúan; no sustituye al manifiesto ni garantiza reputación.
+- **Versionado:** `Version.props` alimenta MSBuild; `BuildConstants.ProductVersion` alimenta `AppVersion` y los scripts de empaquetado. El gate 9 de `verify.ps1` comprueba que coincidan; no debe afirmarse que `AppVersion` se propaga automáticamente desde `Version.props`.
+- **Empaquetado:** `artifacts/release/` contiene `ui`, `service`, `gui-installer`, `uninstall`, `setup` y `SHA256SUMS.txt`. El SBOM se genera aparte en `artifacts/sbom/bom.json`; no se incluye en el ZIP. El ZIP completo añade `.sha256`, `.manifest.json` y `.manifest.sig`.
+- **Assets de la release 2.3.1 (9):** ZIP completo + `.sha256` + manifiesto JSON/firma (4), Inno + `.sha256` (2), `CA-O-Setup-GUI-x64.zip` (1), `CA-O.Setup.exe` (1) y `SHA256SUMS.txt` (1). `bom.json` no está entre los assets publicados.
 
 ---
 
@@ -347,10 +372,12 @@ powershell -ExecutionPolicy Bypass -File scripts/package.ps1       # ZIP + SHA-2
 | **Total** | **6 suites en Release** | **2711** |
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/test.ps1
+powershell -ExecutionPolicy Bypass -File scripts/test.ps1 -Configuration Release
 dotnet test CA-O.sln -c Release
-dotnet test --filter "FullyQualifiedName~GameCompatibility"
+dotnet test CA-O.sln -c Release --filter "FullyQualifiedName~GameCompatibility"
 ```
+
+`scripts/test.ps1` usa **Debug** por defecto; para reproducir los 2711 tests de la tabla hay que indicar `-Configuration Release`.
 
 ---
 
@@ -361,7 +388,7 @@ dotnet test --filter "FullyQualifiedName~GameCompatibility"
 
 | Ruta | Contenido |
 |---|---|
-| `%ProgramData%\CA-O\analysis-state.json` | Último análisis (schema v2, escritura atómica, cuarentena si está corrupto) |
+| `%ProgramData%\CA-O\analysis-state.json` | Último análisis y `LastAnalysisUtc` (schema 3, escritura atómica, `Stale` a 7 días, `VeryStale` a 14 y cuarentena si está corrupto) |
 | `%ProgramData%\CA-O\history.jsonl` | Historial encadenado por SHA-256 |
 | `%ProgramData%\CA-O\snapshots\{txid}\` | Snapshot + manifiesto + `integrity.json` |
 | `%ProgramData%\CA-O\transactions\{txid}.jsonl` | Journal de fases para crash recovery |
@@ -372,7 +399,7 @@ Las ACL de `%ProgramData%\CA-O` se endurecen con `scripts/harden-data-acls.ps1` 
 
 </details>
 
-**Sin telemetría, sin analytics y sin secretos.** Solo se hacen sondas de red explícitas (ping/DNS) cuando el usuario las pide.
+**Sin telemetría ni analítica.** La app comprueba actualizaciones automáticamente unos 20 s después de abrir; las descargas de updates/drivers y las mediciones de red tienen alcances distintos. El inventario completo de conexiones y datos locales está en [PRIVACY.md](PRIVACY.md).
 
 ---
 
@@ -383,15 +410,16 @@ Las ACL de `%ProgramData%\CA-O` se endurecen con `scripts/harden-data-acls.ps1` 
 
 | Síntoma | Causa | Solución |
 |---|---|---|
-| **La app no abre** | Falta Windows App SDK o se ejecutó sin admin | Revisa `cao-ui-crash.log`, usa el ZIP completo y **Ejecutar como administrador** |
-| **Servicio no disponible** (`CAO-IPC-007/008`) | Servicio detenido o no instalado | `sc.exe start CAO.Privileged` o **Ajustes → Instalar ahora** |
-| **Servicio perdido tras reiniciar** | Arranque `delayed-auto` | Es normal: la app lo levanta al abrir; también puedes hacerlo desde Ajustes |
+| **La app no abre** | Payload incompleto/corrupto o ejecución sin elevación | Revisa `cao-ui-crash.log`, conserva todo el ZIP self-contained y usa **Ejecutar como administrador**; no hace falta instalar Windows App SDK aparte |
+| **La app se abre minimizada** | Comportamiento corregido en 2.3.1 | Actualiza a 2.3.1+. Para diagnosticar, define `CAO_STARTUP_LOG` con una ruta de archivo y revisa las etapas/tiempos registrados |
+| **Servicio no disponible** (`CAO-IPC-007/008`) | Servicio detenido o no instalado | `sc.exe start CAO.Privileged` o **Ajustes → Servicio privilegiado → Instalar/Reparar** |
+| **Servicio detenido tras reiniciar** | Puede seguir dentro del arranque `delayed-auto` | La apertura normal solo hace Ping. Espera o arráncalo desde Ajustes / con `sc.exe start` |
 | **Access denied al arrancar el servicio** | Falta elevación | Ejecuta la consola como administrador |
 | **Análisis «no disponible»** | WMI bloqueado o timeout | Revisa `cao-ui-structured.log`; los providers marcan warning, no crashean |
 | **Optimización `BLOCKED CAO-GAME-001`** | Anti-cheat detectado | Es intencional. Usa el perfil `Balanced` o retira el anti-cheat |
-| **El snapshot no revierte** | Optimización `NotReversible` | Se audita como `NotApplicable`; no hay reversión exacta (defrag, DISM ResetBase) |
+| **El snapshot no revierte** | Optimización `NotReversible` o reversión fuera de política | No se inventa una restauración; revisa el mensaje y la evidencia conservada |
 | **Historial con `corruptedCount`** | Líneas corruptas en `history.jsonl` | `ReadLast` las salta y se muestra un aviso; no hay crash |
-| **Error 404 al instalar** | Asset movido o URL obsoleta | Usa el ZIP offline o `CA-O.Setup.exe` |
+| **Error 404 al instalar** | Asset movido o URL obsoleta | Usa el ZIP completo offline o `CA-O.Setup.exe` |
 
 </details>
 

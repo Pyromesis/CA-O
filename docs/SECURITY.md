@@ -2,69 +2,73 @@
 
 ## Modelo de amenazas
 
-CA-O manipula configuración crítica de Windows. Las superficies relevantes son: (1) el canal IPC entre UI elevada (requireAdministrator, UAC siempre) y el servicio SYSTEM — la UI está elevada pero toda mutación sigue auditada via pipe tipado, (2) la ejecución de herramientas externas, (3) los archivos de estado en `%ProgramData%`.
+CA-O manipula configuración crítica de Windows. Las superficies relevantes son: (1) el canal IPC entre UI elevada (`requireAdministrator`, UAC siempre) y el servicio SYSTEM para las mutaciones del catálogo transaccional, (2) la ejecución de herramientas externas, (3) los archivos de estado en `%ProgramData%` y (4) los backends directos de Overclock desde la UI elevada, con snapshots, journal y checkpoints propios. Véase [THREAT-MODEL.md](THREAT-MODEL.md).
 
 ## Controles implementados
 
 ### Canal privilegiado (v2 + Ping health)
-- Named Pipe `CA-O.Privileged.v1` con ACL restrictiva `NamedPipeServerStreamAcl` (SYSTEM Full, Administrators R/W, Interactive R/W — conectar ≠ autorizar).
-- `GetCallerIdentity()` vía `RunAsClient()` + `WindowsCallerInspector` (SID real, nombre, `SessionId` del token, elevación) — `P1-8`.
-- Validación `IpcRequestValidator` (§10): `ProtocolVersion==2`, `RequestId!=Empty`, `Nonce` 16..128 sin control chars, `CreatedAtUtc` ±30s/ +1m futuro, `Operation` enum, `Payload` polimórfico exacto, `OptimizationId` regex `[a-z0-9-]{1,80}`.
-- **Ping / GetServiceStatus** (§10): operaciones sin `OptimizationId` para health check (`ServiceVersion, ProtocolVersion, ProcessId, IsSystem, Status, Capabilities`) — no usan optimización real como ping.
-- Protección replay `ReplayCache` con reloj inyectable + `MaxAge 30s` + tamaño 64KB/256KB; timeout 15s por conexión.
-- **Allowlist 17 operaciones**: `Apply/Revert/Detect/Verify/CaptureSnapshot/Ping/GetServiceStatus/SetDns/SetTimerResolution/FixDriver/InstallDriver/RemovePhantomDevices/SearchDriverUpdates/InstallDriverUpdates/ExportDriver/SearchCatalogDrivers/DownloadCatalogDriver` — no hay “ejecutar comando”. `SetTimerResolution` valida rango 5000..156250 y fija el valor con `NtSetTimerResolution` en el proceso del servicio.
+
+- Named Pipe `CA-O.Privileged.v1` con ACL restrictiva `NamedPipeServerStreamAcl` (SYSTEM Full, Administrators R/W, Interactive R/W — conectar ≠ autorizar), una instancia por conexión y despacho concurrente acotado.
+- `GetCallerIdentity()` vía `RunAsClient()` + `WindowsCallerInspector` (SID real, nombre, `SessionId` del token y elevación).
+- Validación `IpcRequestValidator`: `ProtocolVersion == 2`, `RequestId != Empty`, nonce de 16–128 caracteres sin controles, antigüedad máxima de 30 s y adelanto máximo de 1 minuto, operación enumerada y payload polimórfico exacto. La regex de `OptimizationId` (`^[a-z0-9-]{1,80}$`) se aplica a los cinco payloads de optimización; las demás operaciones tienen sus propias reglas.
+- **Ping / GetServiceStatus**: health check sin `OptimizationId` y sin suplantación. Devuelven versión, protocolo, PID, condición SYSTEM y estado/capacidades.
+- Protección anti-replay: RequestId y nonce de un solo uso durante un TTL predeterminado de **15 minutos**, con capacidad acotada. Es independiente de la frescura de 30 s. Request ≤ 64 KB, response ≤ 256 KB.
+- **Allowlist de 18 operaciones declaradas**: `ApplyOptimization`, `RevertOptimization`, `VerifyOptimization`, `DetectOptimization`, `CaptureSnapshot`, `Ping`, `GetServiceStatus`, `SetDns`, `SetTimerResolution`, `FixDriver`, `InstallDriver`, `RemovePhantomDevices`, `SearchDriverUpdates`, `InstallDriverUpdates`, `ExportDriver`, `SearchCatalogDrivers`, `DownloadCatalogDriver` y `RecoverTransaction`. No existe «ejecutar comando». `SetTimerResolution` valida 5000..156250 unidades de 100 ns.
+- **Excepción conocida en 2.3.1:** `RecoverTransaction` está declarada, pero el validador genérico la rechaza antes del dispatch; no se considera un flujo IPC extremo a extremo verificado. Detalle en [IPC_PROTOCOL.md](IPC_PROTOCOL.md).
 - Auditoría: `requestedBy SID/Name → executedBy SYSTEM, op, accepted, code`.
 
-### Ejecución externa
-- Catálogo estático `ElevatedCommandCatalog`: ejecutables permitidos (powercfg/netsh) con patrones de argumentos cerrados; probado contra inyección, encadenamiento y expansión de variables (`tests\CA-O.Security.Tests\ElevatedCommandCatalogTests`).
-- `bcdedit` nunca pasa por el runner genérico; las operaciones boot-level viven como optimizaciones tipadas con confirmación Expert.
+### Autorización por token
 
-### Datos
-- `history.jsonl` y snapshots no contienen secretos ni entrada personal del usuario.
-- Los snapshots restauran ausencias (DELETE) — jamás valores por defecto inventados.
-- Sin telemetría, analytics ni red hacia terceros salvo sondas de latencia explícitas del usuario (ping/DNS/Cloudflare speed endpoints para bufferbloat).
-
-### Autorización por token (FASE 2 + SessionId)
-
-Tras `RunAsClient()` + `WindowsIdentity.GetCurrent()` el servicio inspecciona SID, `IsInRole(Administrators)`, `IsElevated` y `SessionId` del token y aplica `AdministratorsOnlyAuthorizer`:
+Tras `RunAsClient()` + `WindowsIdentity.GetCurrent()`, el servicio inspecciona SID, grupo Administrators, elevación y `SessionId` mediante `AdministratorsOnlyAuthorizer`:
 
 - Permitido: token elevado con grupo Administrators, o SID en la lista configurada.
-- Denegado: usuario estándar (CAO-SEC-005), admin sin elevación / token filtrado (CAO-SEC-003), SID inválido (CAO-SEC-004).
-- Auditoría con RequestedBy (SID llamante) vs ExecutedBy=SYSTEM.
+- Denegado: usuario estándar (`CAO-SEC-005`), admin sin elevación/token filtrado (`CAO-SEC-003`) o SID inválido (`CAO-SEC-004`).
+- El SID se propaga por `CallerContext` para resolver HKCU y rutas de perfil incluso después de un `await`; no hay fallback silencioso a SYSTEM.
 
-### Protocolo v2 tipado (FASE 3)
+### Ejecución externa
 
-Envelope versionado (`IpcProtocol.Version = 2`): RequestId GUID, nonce, CreatedAtUtc (expira en 30 s), operación enumerada, payload polimórfico por discriminador. Límites: 64 KB request / 256 KB respuesta. Anti-replay: RequestId+nonce de un solo uso. Errores estructurados CAO-XXX-nnn.
+- `CommandPolicy.Resolve` es la autoridad actual, con **68 claves `SystemCommandKey`**, rutas absolutas `%SystemRoot%`, argumentos validados por clave y validadores específicos para IDs PnP legítimos.
+- `SystemCommandGateway` ejecuta con `UseShellExecute=false` y `ArgumentList`: sin shell, PATH lookup, chaining ni redirección. Toda desviación se rechaza con `CAO-SEC-010`.
+- Las escrituras BCD permitidas (`DisableVbs`, `SetBootTimeout`) también pasan por este gateway con claves `BcdEdit*`; algunas lecturas BCD tienen una ruta directa acotada. `ElevatedCommandCatalog` está obsoleto y no es la autoridad general.
 
-### Gateway de ejecución (FASE 4)
+### Datos y red
 
-Toda ejecución privilegiada pasa por `IPrivilegedCommandExecutor` → `CommandPolicy.Resolve`: rutas absolutas %SystemRoot% (anti PATH-hijacking), tokens exactos sin metacaracteres (anti chaining/redirección/inyección), sin shell; OptimizeSystemDrive usa defrag.exe con argumentos fijos (`C: /O`). Desviación → CAO-SEC-010.
+- `history.jsonl` y snapshots no deben contener secretos ni entrada personal del usuario. Los snapshots restauran ausencias (DELETE), no valores por defecto inventados.
+- Sin telemetría ni analítica. Existe una comprobación automática de actualizaciones unos 20 s después de abrir; la descarga se inicia al actualizar. Drivers, Red gaming, bufferbloat, DNS y traceroute tienen conexiones propias, descritas en el inventario completo de [PRIVACY.md](../PRIVACY.md).
+- `CAO_STARTUP_LOG` es una ruta de archivo opcional para tiempos locales de arranque, no telemetría.
 
-### Cancelación segura (FASE 6)
+### Cancelación segura
 
-La cancelación solo se atiende antes de SNAPSHOT/APPLY; durante APPLY es atómica (token ignorado) y una cancelación en vuelo se marca `CancellationDeferred` tras completar apply→verify→commit.
+Existe un checkpoint después de SNAPSHOT y antes de APPLY. Durante APPLY/VERIFY se usa `CancellationToken.None` para no dejar un cambio a medias; una cancelación pendiente se marca `CancellationDeferred` al cerrar.
 
-### Verificación estricta (FASE 10)
+### Verificación estricta
 
-`VerificationStatus { Passed, Failed, Unknown, NotApplicable }`. Unknown jamás es éxito: provoca rollback automático (CAO-VERIFY-002). Acciones irreversibles: NotApplicable + auditada como irreversible.
+`VerificationStatus { Passed, Failed, Unknown, NotApplicable }`. `Unknown` **no equivale a `Passed`**:
 
-### Gaming — bloqueo real (§24-26)
+- Reversible: tras reintentos, provoca rollback (`CAO-VERIFY-002`).
+- Irreversible ya aplicada: puede cerrar con `Commit` y advertencia de verificación no concluyente, sin afirmar que la lectura pasó ni intentar una reversión inexistente.
+- `Failed` en irreversible produce `Failed` y conserva la evidencia.
 
-`GameCompatibilityPolicy` matriz `SAFE/CAUTION/BLOCKED` — `disable-vbs/hvci/hypervisor-launchtype-off` → **BLOCKED `CAO-GAME-001`** si Vanguard/EAC/BattlEye detectado. `OptimizationEngine.ApplyAsync` valida antes de transacción en **Core y Privileged** (no solo UI). `Expert` no bypassa bloqueos críticos.
+### Gaming — bloqueo real
 
-### Instalador
+`GameCompatibilityPolicy` clasifica `SAFE/CAUTION/BLOCKED`. `disable-vbs` y los ajustes sensibles se bloquean (`CAO-GAME-001`) si se detecta Vanguard, EAC o BattlEye. `OptimizationEngine.ApplyAsync` valida antes de la transacción en Core y Privileged, no solo en la UI. `Expert` no salta los bloqueos críticos. Overclock aplica además una puerta por mecanismo: los backends kernel se cierran con anti-cheat; las APIs del fabricante y políticas de Windows se evalúan por separado.
 
-`app.manifest` + `CA-O.InstallerGui` + `CA-O.Setup` ambos `requireAdministrator` — UAC siempre. `CA-O.Setup.exe` 135 MB self-contained single-file instala en `C:\Program Files\CA-O`, registra `CAO.Privileged` (failure 86400) y crea atajos Escritorio/Inicio. `CA-O-Setup-GUI-x64.zip` 88 MB con el instalador GUI. Log `%TEMP%\CA-O-Setup*.log`.
+### Instalador y servicio
+
+`CA-O.UI`, `CA-O.InstallerGui` y `CA-O.Setup` requieren administrador. En 2.3.1, `CA-O.Setup.exe` ocupa aproximadamente **135,3 MiB**, es self-contained single-file, instala en `C:\Program Files\CA-O`, configura `CAO.Privileged` como `delayed-auto` con recovery y crea atajos. `CA-O-Setup-GUI-x64.zip` ocupa **88,5 MiB** y contiene el instalador gráfico; si no encuentra el payload local, lo descarga y comprueba que el ZIP contiene los ejecutables necesarios, pero **no verifica el manifiesto firmado en este flujo**. El ZIP completo de aplicación es la opción offline. Log: `%TEMP%\CA-O-Setup*.log`.
+
+El instalador Inno clásico tiene su propio desinstalador y exige Windows 11 (`MinVersion=10.0.22000`), aunque el proyecto de la app declare compatibilidad con Windows 10 1809+.
 
 ### Cadena de suministro
-- CodeQL + NuGet audit en CI (`.github/workflows/ci.yml`), Dependabot semanal.
-- **Actualizaciones con firma obligatoria**: cada ZIP distribuible publica `*.manifest.json` (schema, versión, asset, tamaño y SHA-256) y `*.manifest.sig` (RSA-3072, PKCS#1 v1.5/SHA-256 sobre los bytes exactos del manifiesto). La app y `CA-O.Setup` verifican la firma contra las **dos anclas públicas autofirmadas** compiladas en `CAO.Shared.Updates.ReleaseTrust` (`primary` y `recovery`) y **fallan cerrados** si falta el manifiesto, la firma no valida, el asset/versión no coincide o el SHA-256 difiere. El SHA-256 aislado ya no se acepta: quien puede reemplazar el ZIP puede reemplazar también su sidecar `.sha256`.
-- **Dos raíces de confianza**: `Primary` firma el día a día; `Recovery` es una segunda clave RSA-3072 cuya parte privada debe guardarse **offline**, fuera del equipo habitual. Si `Primary` se pierde o se compromete, `Recovery` permite publicar una versión de transición. Limitación explícita: las versiones ya instaladas siguen aceptando `Primary`; la recuperación no revoca una clave comprometida por arte de magia, solo permite publicar la transición antes de que el atacante gane la carrera de versiones.
-- **Clave privada protegida**: el PFX nunca se guarda sin contraseña. `generate-release-key.ps1` genera una contraseña robusta si no se define `CAO_RELEASE_PFX_PASSWORD` / `CAO_RELEASE_RECOVERY_PASSWORD` y la guarda cifrada con DPAPI del usuario actual (`*.password.dpapi`); `show-release-key-password.ps1` permite copiarla al gestor de contraseñas. `protect-release-key.ps1` reexporta un PFX existente con contraseña **sin cambiar** thumbprint ni clave pública. La ACL se aplica con `icacls /inheritance:r /grant:r <usuario> /T` (incluye los ficheros ya existentes) y se fija además sobre el PFX. La contraseña y una copia cifrada del PFX van a un medio offline separado.
-- `scripts/package.ps1` firma el paquete estable y falla si no encuentra la clave (salvo `-SkipSigning` para builds locales no publicables). `scripts/verify-release.ps1` verifica el manifiesto firmado contra cualquiera de las dos anclas antes de publicar.
-- **Firma de release ≠ Authenticode**: la firma RSA del manifiesto prueba procedencia e integridad para CA-O y no depende de una CA comercial. Authenticode es la firma de editor que Windows y SmartScreen evalúan; sin un certificado comercial el instalador puede seguir mostrando avisos de SmartScreen. La firma propia no se presenta como sustituto de Authenticode ni garantiza reputación de editor.
-- Release `v2.1.34` firma Authenticode con timestamp cuando existe certificado (`CAO_SIGN_THUMBPRINT`) y genera `SHA256SUMS.txt` + **SBOM CycloneDX 1.7 `bom.json` 67 packages** (`artifacts/sbom/bom.json`). El updater usa `SHA256SUMS.txt`/`.sha256` solo como verificación manual; la puerta de instalación es el manifiesto firmado.
+
+- CI ejecuta CodeQL, NuGet audit y dependency review; Dependabot está configurado semanalmente.
+- **Actualizaciones con firma obligatoria:** el **ZIP completo estable** publica `*.manifest.json` (schema, versión, asset, tamaño y SHA-256) y `*.manifest.sig` (RSA-3072, PKCS#1 v1.5/SHA-256 sobre los bytes exactos del manifiesto). La app y `CA-O.Setup` verifican contra las anclas públicas autofirmadas `primary` y `recovery` compiladas en `ReleaseTrust`, y fallan cerrados si falta o no valida la firma, o si asset/versión/tamaño/hash difieren. El SHA-256 aislado no autoriza instalación. Esta afirmación no se extiende al ZIP del instalador GUI.
+- **Dos raíces de confianza:** `Primary` firma el día a día; `Recovery` debe permanecer offline. Las versiones instaladas siguen aceptando `Primary` hasta actualizar: la transición no revoca retroactivamente una clave comprometida.
+- **Clave privada protegida:** el PFX nunca se guarda sin contraseña. Los scripts permiten generarla/protegerla, cifrar la contraseña con DPAPI y endurecer ACL. La contraseña y la copia de recuperación deben guardarse en un medio separado.
+- `scripts/package.ps1` firma el paquete completo estable y falla si no encuentra la clave, salvo `-SkipSigning` para builds locales no publicables. `scripts/verify-release.ps1` valida el manifiesto antes de publicar.
+- **Firma de release ≠ Authenticode:** la firma RSA prueba procedencia e integridad para CA-O; Authenticode es la firma de editor que Windows/SmartScreen evalúan. `CAO_SIGN_THUMBPRINT` habilita la firma Authenticode opcional, pero no sustituye al manifiesto ni garantiza reputación SmartScreen.
+- Los scripts de release generan `SHA256SUMS.txt` y SBOM CycloneDX 1.7 en `artifacts/sbom/bom.json` (67 componentes en 2.3.1). El SBOM no está dentro del ZIP ni debe darse por publicado como asset salvo que se adjunte expresamente.
 
 ## Reporte de vulnerabilidades
 
-Reportar de forma privada al mantenedor del repositorio. Por favor incluir repro mínimo y versión afectada.
+Reportar de forma privada al mantenedor del repositorio. Incluir reproducción mínima y versión afectada, revisando antes los logs para no adjuntar datos personales.
